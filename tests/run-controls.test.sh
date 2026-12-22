@@ -167,6 +167,46 @@ deadline 600
 usage 95 10 9000
 expect "the stop line still wins near the deadline" "$(bash "$s/usage.sh")" "verdict=stop"
 
+# --- a last-night run ----------------------------------------------------------------------------
+arm() { mkdir -p "$home/burn-it-all"; printf '%s\nlast-night %s\n' "$(date +%s)" "$(($(date +%s) + $1))" >"$home/burn-it-all/run-2"; }
+bash "$s/stop.sh" run-2 >/dev/null
+arm 600
+out=$(bash "$s/start.sh" --run run-2 2>&1)
+expect "too close to the reset starts nothing" "$out" "Nothing was started"
+refute "and takes no lock" "$(ls "$home")" run.lock
+arm 7200
+out=$(bash "$s/start.sh" --run run-2)
+expect "start says it is a last-night run" "$out" "LAST_NIGHT=on"
+refute "and doesn't promise stop_by" "$out" "STOP_BY="
+at=$(sed -n 's/^deadline //p' "$home/active/run-2")
+expect "it ends 15 minutes before the reset" "$at" "$(($(sed -n 's/^last-night //p' "$home/burn-it-all/run-2") - 900))"
+now=$(date +%s)
+week() { printf '{"captured_at":%s,"rate_limits":{"seven_day":{"used_percentage":%s,"resets_at":%s}}}\n' "$(date +%s)" "$1" "$(($(date +%s) + $2))" >"$home/usage.json"; }
+week 95 7200
+out=$(bash "$s/usage.sh")
+expect "past the usual line it goes on" "$out" "verdict=go"
+expect "to 100%" "$out" "stop_at=100"
+deadline 90000
+arm 1500
+week 95 1500
+expect "it wraps up near the end, whatever the run's marker says" "$(bash "$s/usage.sh")" "verdict=wrap"
+arm 800
+week 95 800
+out=$(bash "$s/usage.sh")
+expect "and stops before the reset" "$out" "verdict=stop"
+expect "saying why" "$out" "just before the weekly reset"
+arm 7200
+week 1 604800
+expect "a week that reset early ends it" "$(bash "$s/usage.sh")" "a new week has started"
+week 95 7200
+printf '{"session_id":"run-2","prompt":"BURN IT ALL"}' | bash "$s/burn-it-all.sh" >/dev/null
+expect "typing BURN IT ALL keeps its stop time" "$(cat "$home/burn-it-all/run-2")" "last-night "
+expect "a run can't write its arm" "$(call Write "{\"file_path\":\"$home/burn-it-all/run-2\",\"content\":\"x\"}" | tr -d '\n')" "deny"
+bash "$s/stop.sh" run-2 >/dev/null
+refute "it lasts for one run" "$(ls "$home/burn-it-all")" run-2
+bash "$s/start.sh" --run run-2 >/dev/null
+week 20 90000
+
 # --- the 5-hour window resets mid-run ---------------------------------------------------------
 deadline 9000
 usage 20 100 -30

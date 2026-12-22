@@ -33,8 +33,11 @@ sid=$REPLY
 valid_session "$sid" || exit 0
 [ "$BMU_HOST" = claude-code ] || exit 0
 
-mkdir -p "$BMU_HOME/burn-it-all" 2>/dev/null || exit 0
-date +%s >"$BMU_HOME/burn-it-all/$sid" 2>/dev/null || exit 0
+# A last-night run already goes to 100%. Writing its arm again would lose when it must stop.
+if ! last_night "$sid"; then
+  mkdir -p "$BMU_HOME/burn-it-all" 2>/dev/null || exit 0
+  date +%s >"$BMU_HOME/burn-it-all/$sid" 2>/dev/null || exit 0
+fi
 
 if [ -f "$(marker_dir)/$sid" ]; then
   user="BURN IT ALL: this run now goes to 100% of your weekly limit, for this run only. Make sure extra usage is off in claude.ai Settings > Usage, or you'll be billed past your limit."

@@ -38,13 +38,24 @@ fi
 # stop_by (config.md): past the time the run must stop, whatever is left; in the last 15 minutes
 # "go" becomes "wrap".
 closing=0
-run_deadline
+limit="the stop_by time in config.md"
+week_ends=""
+for sid in $(lock_ids); do
+  last_night "$sid" && week_ends=$REPLY && break
+done
+if [ -n "$week_ends" ]; then
+  echo 'last_night=on'
+  limit="this last-night run's stop time, just before the weekly reset,"
+  REPLY=$((week_ends - LAST_NIGHT_MARGIN))
+else
+  run_deadline
+fi
 if [ -n "$REPLY" ]; then
   left=$((REPLY - $(date +%s)))
   echo "minutes_to_stop_by=$((left / 60))"
   if [ "$left" -le 0 ]; then
     echo 'verdict=stop'
-    echo 'reason=the stop_by time in config.md has passed. Save the item in hand as WIP and finish the run'
+    echo "reason=$limit has passed. Save the item in hand as WIP and finish the run"
     exit 0
   fi
   [ "$left" -gt 900 ] || closing=1
@@ -59,7 +70,7 @@ if until_limit_run; then
     echo "reason=Claude Code's usage limit stopped this run at $REPLY. Save the item in hand as WIP and finish the run"
   elif [ "$closing" = 1 ]; then
     echo 'verdict=wrap'
-    echo 'reason=the stop_by time in config.md is less than 15 minutes away. Finish the item in hand, then finish the run'
+    echo "reason=$limit is less than 15 minutes away. Finish the item in hand, then finish the run"
   else
     echo 'verdict=go'
     echo "reason=until-limit run: no stop line; it carries on until Claude Code's usage limit stops it"
@@ -170,6 +181,12 @@ if [ -n "$week_reset" ] && [ "$week_reset" -le "$now" ]; then
   echo "reason=the weekly window has reset since the data was saved; it refreshes on the next reply"
   exit 0
 fi
+# The week reset earlier than expected: 100% of what is left now means a whole new week.
+if [ -n "$week_ends" ] && [ -n "$week_reset" ] && [ "$week_reset" -gt $((week_ends + 3600)) ]; then
+  echo 'verdict=stop'
+  echo 'reason=a new week has started, and a last-night run only uses the old one. Save the item in hand as WIP and finish the run'
+  exit 0
+fi
 if [ "$used" = -1 ]; then
   echo "verdict=unknown"
   echo "reason=usage.json has no weekly or spend figure"
@@ -181,7 +198,7 @@ if [ -n "$five" ] && awk -v f="$five" 'BEGIN { exit !(f >= 100) }'; then
   exit 0
 fi
 
-awk -v u="$used" -v s="$stop_at" -v w="$wrap" -v c="$closing" -v h="$(awk -v a="${week_reset:-0}" -v n="$now" 'BEGIN { printf "%.1f", (a - n) / 3600 }')" 'BEGIN {
+awk -v u="$used" -v s="$stop_at" -v w="$wrap" -v c="$closing" -v l="$limit" -v h="$(awk -v a="${week_reset:-0}" -v n="$now" 'BEGIN { printf "%.1f", (a - n) / 3600 }')" 'BEGIN {
   if (u >= s) {
     print "verdict=stop"
     printf "reason=%.1f%% used, at or past the stop line of %s%%\n", u, s
@@ -190,7 +207,7 @@ awk -v u="$used" -v s="$stop_at" -v w="$wrap" -v c="$closing" -v h="$(awk -v a="
     printf "reason=%.1f%% used, within %s points of the stop line of %s%%. Finish the item in hand, then finish the run\n", u, w, s
   } else if (c == 1) {
     print "verdict=wrap"
-    print "reason=the stop_by time in config.md is less than 15 minutes away. Finish the item in hand, then finish the run"
+    print "reason=" l " is less than 15 minutes away. Finish the item in hand, then finish the run"
   } else {
     print "verdict=go"
     if (h > 0) printf "reason=%.1f%% used, %.1f points to the stop line, weekly reset in %.1f hours\n", u, s - u, h

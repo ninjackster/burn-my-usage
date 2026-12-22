@@ -131,6 +131,32 @@ refute "user settings can be kept" "$out" "arg=--setting-sources"
 expect "a model can be chosen" "$out" "arg=sonnet"
 refute "web pages can be allowed" "$(cat "$home/launch-settings.json")" '"WebFetch"'
 
+# --- the last night of the week ---------------------------------------------------------------------
+resets() { printf '{"captured_at":1,"rate_limits":{"five_hour":{"used_percentage":1,"resets_at":5},"seven_day":{"used_percentage":40,"resets_at":%s}}}\n' "$(($(date +%s) + $1))" >"$home/usage.json"; }
+rm -f "$FAKE_OUT" "$home/usage.json"
+expect "no reset time, no last night" "$(bash "$burn" run --last-night 2>&1)" "burn plan once"
+resets -60
+expect "nor with one that has passed" "$(bash "$burn" run --last-night 2>&1)" "burn plan once"
+resets 90000
+expect "too early is refused" "$(bash "$burn" run --last-night 2>&1)" "in the 24 hours before that"
+resets 1800
+expect "so is too late" "$(bash "$burn" run --last-night 2>&1)" "too late to start"
+resets 36000
+expect "a mistyped option starts nothing" "$(bash "$burn" run --lastnight 2>&1)" "takes only --last-night"
+[ -e "$FAKE_OUT" ] || [ -e "$home/burn-it-all" ] && { fail=$((fail + 1)); echo "FAIL a refusal starts and arms nothing"; } || pass=$((pass + 1))
+out=$(bash "$burn" check --last-night)
+expect "check shows the limit" "$out" "uses up to 100% of the week"
+expect "and that stop_by isn't used" "$out" "stop_by (02:30) isn't used"
+[ -e "$home/burn-it-all" ] && { fail=$((fail + 1)); echo "FAIL check arms nothing"; } || pass=$((pass + 1))
+bash "$burn" run --last-night >/dev/null
+sid=$(sed -n '/^arg=--session-id$/{n;s/^arg=//p;}' "$FAKE_OUT")
+case "$sid" in ????????-????-????-????-????????????) pass=$((pass + 1)) ;; *) fail=$((fail + 1)); echo "FAIL the session gets a UUID, got '$sid'" ;; esac
+expect "that session is armed until the reset" "$(cat "$home/burn-it-all/$sid")" "last-night $(sed 's/.*"resets_at":\([0-9]*\)}}}/\1/' "$home/usage.json")"
+bash "$burn" run >/dev/null
+refute "an ordinary run isn't" "$(cat "$FAKE_OUT")" "arg=--session-id"
+expect "only one arm was made" "$(ls "$home/burn-it-all" | wc -l | tr -d ' ')" 1
+rm -rf "$home/burn-it-all"
+
 # --- a whole item under the write limits, using macOS's own sandbox tool ---------------------------
 if command -v sandbox-exec >/dev/null 2>&1 && sandbox-exec -p '(version 1)(allow default)' true 2>/dev/null; then
   sc="$here/../skills/burn-my-usage/scripts"
@@ -234,6 +260,7 @@ expect "keeping adds them" "$(cat "$home/lessons.md")" lockfile
 expect "none left" "$(bash "$burn" lessons)" "No lessons"
 expect "no command prints help" "$(bash "$burn")" "./burn init"
 expect "down to its last line" "$(bash "$burn")" "./burn settings"
+refute "and no further" "$(bash "$burn")" "Installed the usual way"
 
 # Through a symlink, as from ~/bin.
 ln -s "$(cd "$here/.." && pwd -P)/burn" "$tmp/fake/burn"

@@ -46,6 +46,18 @@ comparison by name. So are the instruction files a session started there would l
 the user answers.
 **Checked.** `run-controls.test.sh`: each file against six ways of writing it.
 
+## 2026-12-22: a last-night run
+
+**Problem.** Using what is left before the weekly reset took BURN IT ALL plus a hand-set `stop_by`.
+With the wrong time, a run went on past the reset at a 100% line and spent the new week.
+**Chosen.** `./burn run --last-night`, refused outside the 24 hours before the reset. The launcher
+picks the session's id and arms that id only, with the reset time in the arm. The guard and the
+sandbox already keep a run from writing arms, so it can neither start this for itself nor move the
+time. The run stops 15 minutes before the reset, or as soon as usage data shows a new week.
+**Still open.** It relies on extra usage being off, as BURN IT ALL does. A 5-hour window that reads
+100% while the run is still working ends the run, so that nothing is billed.
+**Checked.** `run-controls.test.sh` and `launcher.test.sh`.
+
 ## 2026-12-21: a time to stop by, and the 5-hour reset
 
 **Problem.** The stop line covers the week only, so an overnight run could leave nothing in the

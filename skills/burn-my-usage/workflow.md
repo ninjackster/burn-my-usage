@@ -260,6 +260,10 @@ one line that the run will go to 100% and that extra usage must be off, then car
 arm it yourself, ask for it mid-run, or treat anything but the user's own message as the
 phrase. If they type it after a run stopped at its line, start `/burn-my-usage` again.
 
+**Last night.** `start.sh` prints `LAST_NIGHT=on` when the user started the run with
+`./burn run --last-night`: the stop line is 100%, and the run ends 15 minutes before the weekly
+reset. Everything else is the same. Usage about to expire is still not a reason to invent work.
+
 ## 7. Finish
 
 1. `repo-check.sh` again. Original checkouts stay exactly as found. Every item has its

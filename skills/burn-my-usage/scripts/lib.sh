@@ -98,6 +98,17 @@ disarm() {
   mkdir -p "$BMU_HOME/arm-spent" && : >"$BMU_HOME/arm-spent/$1"
 }
 
+# A last-night run (./burn run --last-night): the launcher, which only the user starts, arms the
+# session like BURN IT ALL and writes when the week resets as a second line. REPLY = that time.
+# The run can't change the file, so it can't move the time either.
+LAST_NIGHT_MARGIN=900 # seconds before the reset that such a run stops
+last_night() { # session
+  REPLY=""
+  valid_session "$1" && armed "$1" || return 1
+  REPLY=$(sed -n 's/^last-night \([0-9][0-9]*\)$/\1/p' "$BMU_HOME/burn-it-all/$1" 2>/dev/null | head -n 1)
+  [ -n "$REPLY" ]
+}
+
 valid_session() {
   case "$1" in
     "" | *[!A-Za-z0-9_-]*) return 1 ;;

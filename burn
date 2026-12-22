@@ -5,6 +5,8 @@
 #   ./burn check              say whether a run is ready to start; change nothing
 #   ./burn plan               show what a run would do
 #   ./burn run                start a run, then leave it open
+#   ./burn run --last-night   within 24 hours of the weekly reset: use up to 100% of the week, and
+#                             stop 15 minutes before it resets
 #   ./burn report             show what the last run did and what waits for you; starts no session
 #   ./burn inbox | status     process your answers, or see where things stand
 #   ./burn wish "<repo>: <what>. Done when <check>."
@@ -203,6 +205,24 @@ init() {
   echo "Next: read config.md there, add a few wishes (burn wish), then: burn check"
 }
 
+when() { LC_ALL=C date -r "$1" "+$2" 2>/dev/null || LC_ALL=C date -d "@$1" "+$2"; } # epoch, format
+
+# Sets week_ends for --last-night, or explains why it can't start. The status line saved the time;
+# the reset doesn't move, so an old sample is good until that time has passed.
+week_ends=""
+last_night_window() {
+  local j="" re='"seven_day"[[:space:]]*:[[:space:]]*\{[^}]*"resets_at"[[:space:]]*:[[:space:]]*([0-9]+)' left
+  [ ! -f "$BMU_HOME/usage.json" ] || j=$(cat "$BMU_HOME/usage.json")
+  if [[ $j =~ $re ]]; then week_ends=${BASH_REMATCH[1]}; fi
+  left=$((${week_ends:-0} - $(date +%s)))
+  [ "$left" -gt 0 ] || die "no current weekly reset time is saved. Run burn plan once, close it, and try again"
+  [ "$left" -lt 86400 ] || die "your week resets $(when "$week_ends" '%a %b %d at %H:%M'). --last-night works in the 24 hours before that, so from $(when $((week_ends - 86400)) '%a %b %d at %H:%M')"
+  [ "$left" -ge 3600 ] || die "your week resets at $(when "$week_ends" %H:%M), less than an hour from now: too late to start"
+}
+new_session_id() {
+  if command -v uuidgen >/dev/null 2>&1; then uuidgen | tr 'A-F' 'a-f'; else cat /proc/sys/kernel/random/uuid; fi
+}
+
 check() {
   local bad=0 v r dirty n=0 names roots
   ok() { printf 'ok    %s\n' "$1"; }
@@ -246,10 +266,14 @@ check() {
   [ -z "$names" ] || no "more than one repository is named: $names"
 
   v=$(config_value stop_by "")
-  if [ -z "$v" ]; then warn "no stop_by time: a run can use up the 5-hour window before your scheduled tasks"
+  if [ -n "$week_ends" ]; then
+    ok "last night: stops at $(when $((week_ends - LAST_NIGHT_MARGIN)) '%a %H:%M'), before the week resets at $(when "$week_ends" %H:%M)"
+    [ -z "$v" ] || next_clock_time "$v" || no "stop_by is '$v', not a 24-hour time such as 02:30"
+    [ -z "$v" ] || warn "stop_by ($v) isn't used in a last-night run, which can use up the 5-hour window before your scheduled tasks"
+  elif [ -z "$v" ]; then warn "no stop_by time: a run can use up the 5-hour window before your scheduled tasks"
   elif next_clock_time "$v"; then ok "stops by $v"
   else no "stop_by is '$v', not a 24-hour time such as 02:30"; fi
-  ok "stops at $(config_value stop_at 90)% of the week"
+  if [ -n "$week_ends" ]; then ok "uses up to 100% of the week"; else ok "stops at $(config_value stop_at 90)% of the week"; fi
   [ "$(config_value push_branches never)" = never ] && ok "never pushes" || warn "push_branches is $(config_value push_branches never)"
 
   n=$(wishes)
@@ -354,7 +378,7 @@ lessons() {
 }
 
 launch() { # mode
-  local prompt mode=$1 file="$BMU_HOME/launch-settings.json" note model args
+  local prompt mode=$1 file="$BMU_HOME/launch-settings.json" note model args sid
   check "$mode" || die "fix the lines marked FIX first"
   settings >"$file.new" && mv -f "$file.new" "$file" || die "cannot write $file"
   case "$mode" in
@@ -377,12 +401,29 @@ launch() { # mode
   [ "$(config_value user_settings no)" = yes ] || args+=(--setting-sources project)
   model=$(config_value model "")
   [ -z "$model" ] || args+=(--model "$model")
+  if [ -n "$week_ends" ]; then
+    # The arm names the session, so the session has to start with an id chosen here.
+    sid=$(new_session_id) && valid_session "$sid" || die "cannot make a session id"
+    mkdir -p "$BMU_HOME/burn-it-all" && printf '%s\nlast-night %s\n' "$(date +%s)" "$week_ends" >"$BMU_HOME/burn-it-all/$sid" ||
+      die "cannot write $BMU_HOME/burn-it-all/$sid"
+    args+=(--session-id "$sid")
+  fi
   if command -v caffeinate >/dev/null 2>&1; then exec caffeinate -i claude "${args[@]}" "$prompt"; fi
   exec claude "${args[@]}" "$prompt"
 }
 
 cmd=${1:-}
 [ $# -eq 0 ] || shift
+case "$cmd" in
+  run | check)
+    # An option that isn't understood must not start an ordinary run instead.
+    case "$#/${1:-}" in
+      0/) ;;
+      1/--last-night) last_night_window ;;
+      *) die "burn $cmd takes only --last-night" 2 ;;
+    esac
+    ;;
+esac
 case "$cmd" in
   init) init "$@" ;;
   check) check ;;

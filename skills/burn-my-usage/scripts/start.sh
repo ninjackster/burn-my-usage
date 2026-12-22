@@ -127,6 +127,18 @@ elif [ -n "$stop_by" ]; then
   fi
   deadline=$REPLY
 fi
+# A last-night run stops before the weekly reset instead, whatever stop_by says.
+last_night=0
+for sid in $ids; do
+  last_night "$sid" || continue
+  [ -z "$(find "$BMU_HOME/burn-it-all/$sid" -mmin +60 2>/dev/null)" ] || continue
+  if [ "$((REPLY - LAST_NIGHT_MARGIN))" -le "$(date +%s)" ]; then
+    echo "ERROR: the week resets too soon for a last-night run, or has already. Nothing was started." >&2
+    exit 2
+  fi
+  last_night=1
+  deadline=$((REPLY - LAST_NIGHT_MARGIN))
+done
 
 primary=${ids%%
 *}
@@ -218,13 +230,18 @@ esac
 report_version
 echo "LOCAL_TIME=$(local_time)"
 report_files
-[ "$burn_all" = 0 ] || echo "BURN_IT_ALL=on: the user typed BURN IT ALL; this run's stop line is 100%."
+if [ "$last_night" = 1 ]; then
+  echo "LAST_NIGHT=on: the user started a last-night run. Its stop line is 100%, and it stops $((LAST_NIGHT_MARGIN / 60)) minutes"
+  echo "before the weekly reset, so none of next week's usage is spent. stop_by isn't used."
+elif [ "$burn_all" = 1 ]; then
+  echo "BURN_IT_ALL=on: the user typed BURN IT ALL; this run's stop line is 100%."
+fi
 if [ "$until_limit" = 1 ]; then
   echo "UNTIL_LIMIT=on: no stop line and no usage checks. The run works until Claude Code's usage"
   echo "limit stops it, then wraps up on the next turn. Extra usage must be off (claude.ai Settings >"
   echo "Usage): with it on, the limit never stops the run and the work past it is billed."
   [ "$from_config" = 0 ] || echo "  (default_mode in config.md; /burn-my-usage run starts a run with usage checks instead)"
 fi
-[ -z "$deadline" ] || echo "STOP_BY=$stop_by: the run wraps up in the last 15 minutes and stops at that time."
+[ -z "$deadline" ] || [ "$last_night" = 1 ] || echo "STOP_BY=$stop_by: the run wraps up in the last 15 minutes and stops at that time."
 [ -z "$mode_note" ] || echo "$mode_note"
 echo "NEXT: run  echo burn-guard-selftest  . A denial that says 'self-test OK' means the guard is on."
