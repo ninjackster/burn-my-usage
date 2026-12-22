@@ -5,6 +5,7 @@
 #   ./burn check              say whether a run is ready to start; change nothing
 #   ./burn plan               show what a run would do
 #   ./burn run                start a run, then leave it open
+#   ./burn report             show what the last run did and what waits for you; starts no session
 #   ./burn inbox | status     process your answers, or see where things stand
 #   ./burn wish "<repo>: <what>. Done when <check>."
 #   ./burn lessons            approve or drop what runs want to remember
@@ -145,6 +146,28 @@ settings() {
 EOF
 }
 
+# Unticked wishes. The examples above the Items heading aren't wishes.
+wishes() {
+  [ -f "$BMU_HOME/wishlist.md" ] || { echo 0; return 0; }
+  awk '/^## Items/ { n = 0; next } /^[-*+] \[ \] / { n++ } END { print n + 0 }' "$BMU_HOME/wishlist.md"
+}
+
+on_battery() { # is this computer running on its battery? "no" when that can't be told
+  local f
+  if command -v pmset >/dev/null 2>&1; then
+    case "$(pmset -g batt 2>/dev/null)" in *"'Battery Power'"*) return 0 ;; esac
+    return 1
+  fi
+  for f in /sys/class/power_supply/*/online; do
+    [ -r "$f" ] || continue
+    [ "$(cat "$f" 2>/dev/null)" != 1 ] || return 1
+  done
+  for f in /sys/class/power_supply/BAT*/status; do
+    [ -r "$f" ] && [ "$(cat "$f" 2>/dev/null)" = Discharging ] && return 0
+  done
+  return 1
+}
+
 init() {
   [ $# -gt 0 ] || die "name at least one repository: burn init ~/code/app"
   local r top list="" f names
@@ -229,6 +252,11 @@ check() {
   ok "stops at $(config_value stop_at 90)% of the week"
   [ "$(config_value push_branches never)" = never ] && ok "never pushes" || warn "push_branches is $(config_value push_branches never)"
 
+  n=$(wishes)
+  if [ "$n" -gt 0 ]; then ok "unticked wishes: $n"
+  else warn "your wishlist is empty: a run does its routine checks and what the repositories' own plans list. To add a job: burn wish"; fi
+  if on_battery; then warn "on battery power: plug in and keep the lid open, or the computer can sleep in the middle of a run"; fi
+
   if [ -d "$BMU_HOME/run.lock" ]; then
     if [ "${1:-run}" = run ]; then no "a run holds the lock. If its session is closed: burn recover"
     else warn "a run is active"; fi
@@ -240,6 +268,72 @@ check() {
   fi
   echo "Can't be checked here: extra usage must be off (claude.ai Settings > Usage)."
   return $bad
+}
+
+# What a run writes is shown as text: no control characters reach the terminal.
+plain() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }
+
+# The default branch, here and on the remote: work merged into either isn't waiting.
+default_refs() { # repository -> full ref names, one per line
+  local g b
+  g=$(git -C "$1" symbolic-ref -q refs/remotes/origin/HEAD)
+  b=${g#refs/remotes/origin/}
+  if [ -z "$b" ]; then
+    for b in main master; do git -C "$1" show-ref -q --verify "refs/heads/$b" && break; done
+  fi
+  for b in "refs/heads/$b" "$g"; do
+    [ -n "$b" ] && git -C "$1" show-ref -q --verify "$b" && printf '%s\n' "$b"
+  done
+}
+merged() { # repository, branch, refs -> is the branch in one of them?
+  local ref
+  while IFS= read -r ref; do
+    [ -n "$ref" ] && git -C "$1" merge-base --is-ancestor "refs/heads/$2" "$ref" 2>/dev/null && return 0
+  done <<<"$3"
+  return 1
+}
+
+# Reads files and git only: no session, no usage, no network, and it changes nothing.
+report() {
+  local d last="" r refs any=0 b
+  [ -f "$BMU_HOME/config.md" ] || die "no burn home at $BMU_HOME: run burn init <repo>..."
+  # Run folders start with their date and time, so the last by name is the newest.
+  for d in "$BMU_HOME"/runs/*/; do [ -d "$d" ] && last=${d%/}; done
+  if [ -d "$BMU_HOME/run.lock" ]; then
+    echo "A run holds the lock, so this may be unfinished. If its session is closed: burn recover"
+    echo
+  fi
+  if [ -z "$last" ]; then
+    echo "No run yet."
+  elif [ -s "$last/log.md" ]; then
+    # The top of the log: the outcome and "Next for you". The rest is in the file.
+    awk '/^## / && !/^## Next for you/ { exit } { print }' "$last/log.md" | plain
+    echo "Full log: $last/log.md"
+  else
+    echo "The last run wrote no log: $last"
+    [ ! -s "$last/queue.md" ] || echo "Its queue is in $last/queue.md"
+  fi
+  echo
+  if [ -f "$BMU_HOME/INBOX.md" ]; then
+    awk '/^## / { s = $2 } /^### / { n[s]++ }
+      END { printf "Inbox: %d to decide, %d to review, %d jobs\n", n["Decide"], n["Review"], n["Jobs"] }' "$BMU_HOME/INBOX.md"
+    echo "Answer in: $BMU_HOME/INBOX.md"
+  fi
+  echo
+  echo "Branches not merged:"
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    refs=$(default_refs "$r")
+    while IFS= read -r b; do
+      b=${b#refs/heads/}
+      merged "$r" "$b" "$refs" && continue
+      any=1
+      printf '  %s  %s\n    %s\n   %s\n' "${r##*/}" "$b" "$(git -C "$r" log -1 --format=%s "refs/heads/$b" --)" \
+        "$(git -C "$r" diff --no-ext-diff --shortstat "${refs%%$'\n'*}...refs/heads/$b" -- 2>/dev/null)" | plain
+    done < <(git -C "$r" for-each-ref --sort=-committerdate --format='%(refname)' refs/heads/burn/)
+  done < <(repos)
+  [ "$any" = 1 ] || echo "  none"
+  [ ! -s "$BMU_HOME/lessons-proposed.md" ] || printf '\nLessons wait for you: burn lessons\n'
 }
 
 lessons() {
@@ -294,8 +388,9 @@ case "$cmd" in
   check) check ;;
   plan | run | inbox | status) launch "$cmd" ;;
   wish) bash "$scripts/wish.sh" "$*" ;;
+  report) report ;;
   lessons) lessons ;;
   recover) bash "$scripts/recover.sh" "$@" ;;
   settings) settings ;;
-  *) sed -n '4,14p' "$self" | sed 's/^# \{0,1\}//'; [ "$cmd" = help ] || exit 2 ;;
+  *) sed -n '4,15p' "$self" | sed 's/^# \{0,1\}//'; [ "$cmd" = help ] || exit 2 ;;
 esac

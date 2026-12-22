@@ -34,6 +34,7 @@ cd burn-my-usage
 ./burn wish "app: test the CSV export. Done when it covers commas."
 ./burn plan                         # look first
 ./burn run                          # then leave the window open
+./burn report                       # what it did; starts no session and uses no usage
 ```
 
 `init` starts cautiously: a 70% stop line, no pushes, no ideas, three read-only checks. Change them

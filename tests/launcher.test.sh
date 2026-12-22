@@ -29,6 +29,10 @@ printf 'cache=%s\n' "${npm_config_cache:-}" >>"$FAKE_OUT"
 printf 'arg=%s\n' "$@" >>"$FAKE_OUT"
 FAKE
 printf '#!/usr/bin/env bash\nshift\nexec "$@"\n' >"$tmp/fake/caffeinate"
+cat >"$tmp/fake/pmset" <<'FAKE'
+#!/usr/bin/env bash
+echo "Now drawing from '${FAKE_POWER:-AC Power}'"
+FAKE
 chmod +x "$tmp/fake/"*
 export PATH="$tmp/fake:$PATH" FAKE_OUT="$tmp/called"
 
@@ -55,6 +59,11 @@ out=$(bash "$burn" check); rc=$?
 expect "a new home is ready" "$rc" 0
 expect "check mentions stop_by" "$out" "no stop_by time"
 expect "check mentions extra usage" "$out" "extra usage must be off"
+expect "the examples aren't wishes" "$out" "your wishlist is empty"
+refute "no battery note on mains power" "$out" "battery"
+out=$(FAKE_POWER="Battery Power" bash "$burn" check); rc=$?
+expect "battery power is mentioned" "$out" "note  on battery power"
+expect "but doesn't stop a run" "$rc" 0
 FAKE_VERSION=2.1.300 bash "$burn" check >/dev/null && { fail=$((fail + 1)); echo "FAIL an old Claude Code is refused"; } || pass=$((pass + 1))
 expect "a signed-out claude is caught" "$(FAKE_AUTH=1 bash "$burn" check)" "claude auth login"
 FAKE_VERSION=2.2.0 bash "$burn" check >/dev/null && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL a newer minor version passes"; }
@@ -170,6 +179,51 @@ fi
 # --- wishes and lessons -----------------------------------------------------------------------
 bash "$burn" wish "app: add a test. Done when it passes." >/dev/null
 expect "wish adds a line" "$(tail -n 1 "$home/wishlist.md")" "- [ ] app: add a test. Done when it passes."
+out=$(bash "$burn" check)
+expect "check counts it" "$out" "ok    unticked wishes: 1"
+refute "and the list isn't empty now" "$out" "wishlist is empty"
+{ printf '%s\n' '- [ ] webapp: an example from an older template' ''; cat "$home/wishlist.md"; } >"$tmp/w" && cp "$tmp/w" "$home/wishlist.md"
+expect "older examples above Items don't count" "$(bash "$burn" check)" "unticked wishes: 1"
+
+# --- report ------------------------------------------------------------------------------------
+rm -rf "$home/runs" "$FAKE_OUT"
+out=$(bash "$burn" report)
+expect "report before any run" "$out" "No run yet."
+expect "an empty inbox" "$out" "Inbox: 0 to decide, 0 to review, 0 jobs"
+mkdir -p "$home/runs/2026-12-01-230000-a" "$home/runs/2026-12-02-230000-b"
+printf '# Old run\n' >"$home/runs/2026-12-01-230000-a/log.md"
+printf 'x\n' >"$home/runs/plan-2026-12-03.md"
+expect "a run that wrote no log is named" "$(bash "$burn" report)" "wrote no log: $home/runs/2026-12-02-230000-b"
+printf '# Run\n\n**Outcome:** two \033[31mfixes.\n\n## Next for you\n\n1. Review it\n\n## Branches (merge order)\n\nlater part\n' >"$home/runs/2026-12-02-230000-b/log.md"
+printf '# Burn inbox\n\n## Decide\n\n### app · A?\n\n### app · B?\n\n## Review\n\n### app · `burn/x`\n\n## Jobs\n\n## Done\n\n- old\n' >"$home/INBOX.md"
+app="$HOME/code/app"
+tree=$(git -C "$app" rev-parse 'main^{tree}')
+open=$(git -C "$app" -c user.name=t -c user.email=t@example.com commit-tree "$tree" -p main -m "Fix the export")
+git -C "$app" update-ref refs/heads/burn/2026-12-02-export "$open"
+git -C "$app" update-ref refs/heads/burn/2026-12-01-merged main
+# The remote's default branch is behind the local one, and has a merge of its own.
+old=$(git -C "$app" -c user.name=t -c user.email=t@example.com commit-tree "$tree" -m "Merged on the remote")
+git -C "$app" update-ref refs/remotes/origin/main "$old"
+git -C "$app" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+git -C "$app" update-ref refs/heads/burn/2026-11-30-remote "$old"
+before=$(git -C "$app" for-each-ref; find "$home" -type f | sort)
+out=$(bash "$burn" report)
+expect "the newest run's outcome" "$out" "two [31mfixes."
+refute "without its control characters" "$out" $'\033'
+expect "what's next for the user" "$out" "1. Review it"
+refute "the rest stays in the log" "$out" "later part"
+refute "older runs aren't shown" "$out" "Old run"
+expect "open cards are counted" "$out" "Inbox: 2 to decide, 1 to review, 0 jobs"
+expect "a waiting branch" "$out" "app  burn/2026-12-02-export"
+expect "with its last commit" "$out" "Fix the export"
+refute "a branch merged here isn't waiting" "$out" "2026-12-01-merged"
+refute "nor one merged on the remote" "$out" "2026-11-30-remote"
+expect "report changes nothing" "$(git -C "$app" for-each-ref; find "$home" -type f | sort)" "$before"
+[ -e "$FAKE_OUT" ] && { fail=$((fail + 1)); echo "FAIL report starts no session"; } || pass=$((pass + 1))
+mkdir "$home/run.lock"
+expect "report during a run says so" "$(bash "$burn" report)" "A run holds the lock"
+rmdir "$home/run.lock"
+
 printf '%s\n' '- 2026-12-01: use the lockfile' >"$home/lessons-proposed.md"
 expect "check says lessons wait" "$(bash "$burn" check)" "lessons waiting"
 echo | bash "$burn" lessons >/dev/null
@@ -179,6 +233,7 @@ echo k | bash "$burn" lessons >/dev/null
 expect "keeping adds them" "$(cat "$home/lessons.md")" lockfile
 expect "none left" "$(bash "$burn" lessons)" "No lessons"
 expect "no command prints help" "$(bash "$burn")" "./burn init"
+expect "down to its last line" "$(bash "$burn")" "./burn settings"
 
 # Through a symlink, as from ~/bin.
 ln -s "$(cd "$here/.." && pwd -P)/burn" "$tmp/fake/burn"
