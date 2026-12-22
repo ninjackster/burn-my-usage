@@ -53,14 +53,15 @@ words() { printf '%s\n' "$1" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:
 
 # Every repository under roots.txt, as deep as repo-check.sh looks.
 repos() {
-  local root
+  local root r
   read_roots | while IFS= read -r root; do
     [ -d "$root" ] || continue
     if [ -e "$root/.git" ]; then
       printf '%s\n' "$root"
     else
-      find "$root" -mindepth 2 -maxdepth 3 -name .git -not -path '*/node_modules/*' \
-        -not -path '*/vendor/*' -not -path '*/.*/.git' 2>/dev/null | sed 's|/\.git$||' | sort
+      (cd "$root" && find . -mindepth 2 -maxdepth 3 -name .git -not -path '*/node_modules/*' \
+        -not -path '*/vendor/*' -not -path '*/.*/.git' 2>/dev/null) | sed 's|/\.git$||; s|^\./||' | sort |
+        while IFS= read -r r; do printf '%s/%s\n' "$root" "$r"; done
     fi
   done
 }
@@ -73,21 +74,52 @@ synced() { # is the path in a folder a cloud client syncs?
 }
 
 # Files that steer a run. The guard refuses its file tools; this stops programs it starts too.
+# active/, owned/ and run.lock aren't here: start.sh and stop.sh run as the run's own commands.
 controls() {
   local f
   for f in config.md roots.txt guard-deny.txt guard-allow-mcp.txt guard-allow-ssh.txt recurring.md \
-    lessons.md wishlist.md statusline-next launch-settings.json usage.json bin; do
+    lessons.md wishlist.md statusline-next launch-settings.json usage.json usage bin guard.log \
+    burn-it-all limit-hit page-answers .claude CLAUDE.md CLAUDE.local.md AGENTS.md .mcp.json; do
     printf '%s\n' "$BMU_HOME/$f"
+  done
+}
+
+# The .git folder that a repository's worktrees share. Nothing for a broken repository: an empty
+# answer from git would otherwise stand for the checkout itself.
+git_dir() {
+  local g
+  g=$(git -C "$1" rev-parse --git-common-dir 2>/dev/null) && [ -n "$g" ] || return 0
+  (cd "$1" && cd "$g" && pwd -P)
+}
+
+# What a command may not write in a .git folder: hooks and settings, which run programs later,
+# and the branches the user works on. A run adds branches; it never moves these.
+git_controls() {
+  local g b
+  g=$(git_dir "$1")
+  [ -n "$g" ] || return 0
+  printf '%s\n' "$g/hooks" "$g/config" "$g/config.worktree" "$g/HEAD" "$g/modules" "$g/info"
+  {
+    git --git-dir="$g" symbolic-ref -q --short HEAD
+    git --git-dir="$g" symbolic-ref -q --short refs/remotes/origin/HEAD | sed 's|^origin/||'
+    printf 'main\nmaster\n'
+  } | sort -u | while IFS= read -r b; do
+    case "$b" in burn/*) ;; *) git --git-dir="$g" show-ref -q --verify "refs/heads/$b" && printf '%s\n' "$g/refs/heads/$b" ;; esac
   done
 }
 
 settings() {
   local r git deny='mcp__*' hosts
   [ "$(config_value web_fetch no)" = yes ] || deny="$deny"$'\n'WebFetch
-  hosts=$(words "$(config_value allowed_hosts 'github.com, registry.npmjs.org, pypi.org, files.pythonhosted.org')")
+  # A line left blank means no hosts, not the default ones.
+  hosts=$(config_value allowed_hosts "")
+  if [ -z "$hosts" ] && ! grep -q '^[[:space:]]*[-*]\{0,1\}[[:space:]]*allowed_hosts:' "$BMU_HOME/config.md" 2>/dev/null; then
+    hosts='github.com, registry.npmjs.org, pypi.org, files.pythonhosted.org'
+  fi
+  hosts=$(words "$hosts")
   # A worktree's commits land in its repository's .git folder. That is all a command may write
   # there: the checkout itself stays read-only.
-  git=$(repos | while IFS= read -r r; do (cd "$r" && cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P); done)
+  git=$(repos | while IFS= read -r r; do git_dir "$r"; done)
   cat <<EOF
 {
   "statusLine": { "type": "command", "command": $(json "bash \"$scripts/usage-tap.sh\"") },
@@ -102,7 +134,7 @@ settings() {
     "allowUnsandboxedCommands": false,
     "filesystem": {
       "allowWrite": $(printf '%s\n' "$git" | json_list),
-      "denyWrite": $({ controls; printf '%s\n' "$git" | sed '/./s|$|/hooks|'; } | json_list)
+      "denyWrite": $({ controls; repos | while IFS= read -r r; do git_controls "$r"; done; } | json_list)
     },
     "network": {
       "strictAllowlist": true,
@@ -120,6 +152,7 @@ init() {
   for r in "$@"; do
     top=$(git -C "$r" rev-parse --show-toplevel 2>/dev/null) || die "$r is not a git repository"
     top=$(cd "$top" && pwd -P)
+    case "$top" in *[[:space:]]"#"*) die "$top has a # after a space, which roots.txt reads as a comment" ;; esac
     synced "$top" && die "$top is in a synced folder, which can damage git's files mid-run. Clone it somewhere local first."
     list="$list$top"$'\n'
   done
@@ -180,6 +213,7 @@ check() {
   while IFS= read -r r; do
     [ -n "$r" ] || continue
     n=$((n + 1))
+    if [ -z "$(git_dir "$r")" ]; then no "git can't read $r"; continue; fi
     if synced "$r"; then no "$r is in a synced folder"; continue; fi
     dirty=$(git -C "$r" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
     if [ "$dirty" = 0 ]; then ok "$r"; else warn "$r has $dirty uncommitted files; a run leaves them alone and builds from the last commit"; fi
@@ -195,7 +229,10 @@ check() {
   ok "stops at $(config_value stop_at 90)% of the week"
   [ "$(config_value push_branches never)" = never ] && ok "never pushes" || warn "push_branches is $(config_value push_branches never)"
 
-  [ ! -d "$BMU_HOME/run.lock" ] || no "a run holds the lock. If its session is closed: burn recover"
+  if [ -d "$BMU_HOME/run.lock" ]; then
+    if [ "${1:-run}" = run ]; then no "a run holds the lock. If its session is closed: burn recover"
+    else warn "a run is active"; fi
+  fi
   [ ! -s "$BMU_HOME/statusline-next" ] || warn "statusline-next runs a command on every status line refresh; delete it if it isn't yours"
   [ ! -s "$BMU_HOME/lessons-proposed.md" ] || warn "runs have lessons waiting for you: burn lessons"
   if [ -e "$plugin/.git" ] && [ -n "$(git -C "$plugin" status --porcelain 2>/dev/null)" ]; then
@@ -224,7 +261,7 @@ lessons() {
 
 launch() { # mode
   local prompt mode=$1 file="$BMU_HOME/launch-settings.json" note model args
-  check || die "fix the lines marked FIX first"
+  check "$mode" || die "fix the lines marked FIX first"
   settings >"$file.new" && mv -f "$file.new" "$file" || die "cannot write $file"
   case "$mode" in
     run) prompt="/goal Run /burn-my-usage:burn-my-usage run to the end. Done when its final report is written and stop.sh has printed STOPPED." ;;
@@ -236,6 +273,11 @@ launch() { # mode
   # Package managers keep caches in the home folder, which the sandbox makes read-only.
   export npm_config_cache="$BMU_HOME/cache/npm" PIP_CACHE_DIR="$BMU_HOME/cache/pip" UV_CACHE_DIR="$BMU_HOME/cache/uv"
   export GIT_TERMINAL_PROMPT=0
+  # Git's own housekeeping would rewrite files the sandbox protects.
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0
+  # This process lasts as long as the session, so recover.sh can tell a live run from a dead one.
+  BMU_LAUNCHER="$$ $(LC_ALL=C ps -o lstart= -p $$)"
+  export BMU_LAUNCHER
   args=(--plugin-dir "$plugin" --settings "$file" --strict-mcp-config --mcp-config '{"mcpServers":{}}'
     --permission-mode auto --append-system-prompt "$note" --name "burn $mode")
   [ "$(config_value user_settings no)" = yes ] || args+=(--setting-sources project)

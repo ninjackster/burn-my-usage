@@ -15,7 +15,8 @@ hosts in `allowed_hosts`. No retry outside the sandbox, and no session if it can
 user's own settings, hooks and plugins stay out unless `user_settings: yes`.
 **Still open.** Claude Code's file tools and WebSearch run outside the sandbox; the guard and auto
 mode cover those. Commands can still read most files, so with an allowed host a program could send
-data out. A program can also delete the run's own marker, since `stop.sh` must be able to.
+data out. A program can also change `active/`, `owned/` and `run.lock` (so end the guard, or move the
+`stop_by` deadline), since `start.sh` and `stop.sh` must be able to.
 Claude Code's documentation says the sandbox isn't a security boundary.
 **Checked.** `launcher.test.sh`: the settings and flags, and on macOS a whole item under the same
 write limits through `sandbox-exec`. That run showed a heredoc in `stop.sh` failing in silence
@@ -39,7 +40,8 @@ status line runs its contents as a command, outside every hook. `sed -i`, `dd` a
 change files the guard already protected.
 **Chosen.** All are run controls now. A run records dates in `recurring-state.md`, proposes lessons
 in `lessons-proposed.md`, and may only tick a wish. The three commands join the ones whose targets
-are checked.
+are checked, and targets are followed through links, since a link to the burn home got past every
+comparison by name. So are the instruction files a session started there would load.
 **Still open.** `ideas.md` and the inbox are the run's to write; nothing in them is acted on until
 the user answers.
 **Checked.** `run-controls.test.sh`: each file against six ways of writing it.
@@ -49,8 +51,8 @@ the user answers.
 **Problem.** The stop line covers the week only, so an overnight run could leave nothing in the
 5-hour window for a morning task. A sample taken before that window reset also read as unknown,
 which ends a run.
-**Chosen.** `stop_by` sets a deadline when the run starts, kept in the run's marker, which it can't
-edit. A value that isn't a time refuses the start. After a 5-hour reset the weekly figure, still
+**Chosen.** `stop_by` sets a deadline when the run starts, kept in the run's marker, which the
+guard won't let it edit. A value that isn't a time refuses the start. After a 5-hour reset the weekly figure, still
 under an hour old, decides.
 **Checked.** `run-controls.test.sh`, in both run modes.
 
@@ -58,7 +60,9 @@ under an hour old, decides.
 
 **Problem.** Only a run's own session can stop it, so a crash meant deleting state by hand.
 **Chosen.** `recover.sh`, for the user. It shows what is there, and with `--release` saves clean
-items as a normal finish does and leaves everything else in place. The guard refuses it in a run.
+items as a normal finish does and leaves everything else in place, ignored files included. A run
+started with `./burn` records its process and is refused while that lives; for any other run the
+user confirms with `--closed`. The guard refuses it in a run.
 **Checked.** `run-controls.test.sh`: a clean item, one with unsaved work, and the next start.
 
 ## 2026-12-12: "wishlist X" adds a line for the next run

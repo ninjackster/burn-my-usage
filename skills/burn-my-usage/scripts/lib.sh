@@ -47,7 +47,8 @@ read_roots() {
   local r
   [ -f "$BMU_HOME/roots.txt" ] || return 0
   while IFS= read -r r || [ -n "$r" ]; do
-    r=${r%%#*}
+    # A comment starts the line or follows a space, so a folder named c# keeps its name.
+    case "$r" in "#"*) continue ;; *[[:space:]]"#"*) r=${r%%[[:space:]]"#"*} ;; esac
     r=${r%$'\r'}
     r=${r#"${r%%[![:space:]]*}"}
     r=${r%"${r##*[![:space:]]}"}
@@ -71,7 +72,30 @@ next_clock_time() {
   set -- $now
   at=$(( at - (10#$2 * 3600 + 10#$3 * 60 + 10#$4) ))
   [ "$at" -gt 0 ] || at=$((at + 86400))
-  REPLY=$(($1 + at))
+  at=$(($1 + at))
+  # The clocks may change before then, which makes that day an hour longer or shorter.
+  now=$(date -r "$at" '+%H %M' 2>/dev/null || date -d "@$at" '+%H %M' 2>/dev/null) || now=""
+  if [ -n "$now" ]; then
+    set -- $now
+    case $(( (10#${BASH_REMATCH[1]} * 60 + 10#${BASH_REMATCH[2]} - 10#$1 * 60 - 10#$2 + 1440) % 1440 )) in
+      60) at=$((at + 3600)) ;;
+      1380) at=$((at - 3600)) ;;
+    esac
+  fi
+  REPLY=$at
+}
+
+# BURN IT ALL (burn-it-all.sh) lasts for one run. A sandboxed run can't delete the user's arm, so
+# a spent one is noted beside it; a later one, typed after the note, counts again.
+armed() {
+  local arm="$BMU_HOME/burn-it-all/$1" spent="$BMU_HOME/arm-spent/$1"
+  [ -f "$arm" ] || return 1
+  [ ! -f "$spent" ] || [ "$arm" -nt "$spent" ]
+}
+disarm() {
+  [ -f "$BMU_HOME/burn-it-all/$1" ] || return 0
+  rm -f "$BMU_HOME/burn-it-all/$1" 2>/dev/null && return 0
+  mkdir -p "$BMU_HOME/arm-spent" && : >"$BMU_HOME/arm-spent/$1"
 }
 
 valid_session() {

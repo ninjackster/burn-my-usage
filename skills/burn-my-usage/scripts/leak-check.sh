@@ -8,7 +8,7 @@ repo=$1
 # config.md (allow_binary: png, webp). A picture or PDF can still hold a location or a name.
 . "$(dirname "$0")/lib.sh"
 binary=$(config_value allow_binary "" | tr 'A-Z' 'a-z' | tr -d ' .')
-diff=$(git -C "$repo" diff --cached --no-ext-diff --no-textconv --no-color -U0 --) || exit 2
+diff=$(git -C "$repo" -c core.quotePath=false diff --cached --no-ext-diff --no-textconv --no-color -U0 --) || exit 2
 printf '%s\n' "$diff" | LC_ALL=C awk -v binary=",$binary," '
   /^\+\+\+ b\// { path=substr($0,7); next }
   /^@@ / { n=$0; sub(/^.*\+/, "", n); sub(/[, ].*$/, "", n); line=n+0; next }

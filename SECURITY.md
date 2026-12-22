@@ -83,7 +83,7 @@ During a run it refuses:
 | Scope | edits and shell redirects outside the folders in `roots.txt`, the burn home and temp directories; parent traversal in write paths; ordinary file edits in primary checkouts or non-`burn/` worktrees | reads anywhere; canonical writes in linked `burn/` worktrees and non-repository scratch |
 | Inbox | any edit that adds a ticked box to `INBOX.md`; any shell command that names it and could write it (a redirect, `cp`/`mv`/`tee`, `sed -i`, an interpreter, a git command that rewrites files) | reading it, adding cards with empty boxes, moving cards |
 | Inbox page | the `Artifact` tool (publishing, reading, deleting or pinning any page); `ArtifactData` on any page but the `inbox_page` in `config.md`, or with none set; on that page, any write to `answers`, any `batch`, any call that names `action`, `url`, `collection` or `out_dir` twice, and saving anything to disk except `answers` into `<burn home>/page-answers/<session>`; writing that folder by Write/Edit or from the shell. The `claude-artifacts` tools: any on another page or with none set; every tool but the page's reads, `db_write` and `db_str_replace` (publishing, declaring access rules, editing, deleting, comments, pins, watches, uploads, copies, and `read_file`, which can save files); a write to anything but one `items/<id>`, the op and path compared with their case; a `db_write` whose `ops` isn't a list of objects, or that quotes `slug`, `ops`, `op` or `path` inside a text value; a call that names `slug` twice, or a write that names `ops`, `path` or `op` twice | reading the page's `items` and `answers`; writing one `items` document at a time |
-| Tools | `AskUserQuestion`, `ExitPlanMode` (they would stall the run), cross-session messages, scheduling, and MCP tools whose names look like writes (`send`, `create`, `update`, `delete`, `unlabel`, `replace`, `declare`, `pin`, `watch`, ...) unless allowed by name in `guard-allow-mcp.txt`, which can't allow a `claude-artifacts` tool (those follow the Inbox page row); a tool listed there as `tool field=value`, for any other value or when the call names that field twice | reads and searches; a listed tool, or a `field=value` entry's exact value |
+| Tools | `AskUserQuestion`, `ExitPlanMode` (they would stall the run), cross-session messages, scheduling, and every MCP tool, reads included, unless listed by name in `guard-allow-mcp.txt`, which can't allow a `claude-artifacts` tool (those follow the Inbox page row); a tool listed there as `tool field=value`, for any other value or when the call names that field twice | a listed tool, or a `field=value` entry's exact value |
 
 Every refusal is appended to `<burn home>/guard.log`, which the run reads for its report.
 
@@ -163,8 +163,12 @@ through:
   `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` are refused, but `HOME` or `XDG_CONFIG_HOME`
   pointing git at another settings file, or settings a project already holds, aren't seen. (A
   folder given by a command substitution is treated as unknown, and branch rules refuse there.)
-- **Files changed by other commands.** `cp`, `mv`, `tee`, `sed -i`, `Set-Content` and scripts
-  aren't checked before they run, so they can change a protected file in a worktree. A commit
+- **Files changed by other commands.** `cp`, `mv`, `tee`, `sed -i`, `dd`, `ln` and the like are
+  checked against the run's own controls in the burn home, links and patterns included, but not
+  against protected files in a worktree. Other ways to write a file (`sort -o`, `curl -o`, `patch`,
+  a path in a shell variable, any script) aren't checked at all. `./burn` closes these for the run's
+  controls with the sandbox; a normal install doesn't. Either way they can change a protected file
+  in a worktree. A commit
   that would include the change is refused, so it doesn't reach a pushed branch's CI, but it can
   still affect a later session opened in that worktree.
 - **Settings that run commands.** git runs commands named in settings such as `core.fsmonitor`,

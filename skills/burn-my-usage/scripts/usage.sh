@@ -81,7 +81,7 @@ fi
 wrap=5
 if [ -f "$BMU_HOME/run.lock/owner" ]; then
   for sid in $(sed -n '3,$p' "$BMU_HOME/run.lock/owner"); do
-    if valid_session "$sid" && [ -f "$BMU_HOME/burn-it-all/$sid" ]; then
+    if valid_session "$sid" && armed "$sid"; then
       stop_at=100
       wrap=1
       echo "burn_it_all=on"

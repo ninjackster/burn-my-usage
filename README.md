@@ -17,7 +17,7 @@ to run on one person's machine beside other Claude Code work. Compared with 0.2.
   your other sessions or scheduled tasks, and `~/.claude/settings.json` isn't edited.
 - **Shell commands are sandboxed.** They can write to the burn home and your repos' `.git`
   folders, not to your checkouts, git hooks or home folder, and reach only the hosts you list.
-- **Connectors are off.** The guard refuses every connector tool you haven't listed by name. It
+- **Connectors are off** under `./burn`, listed or not. In a normal install the guard refuses every connector tool you haven't listed by name. It
   used to judge them by their names, and let through `create-pages` and `buy_domain`.
 - **A run can't rewrite its own instructions.** The wishlist, recurring checks and lessons are
   yours. It ticks finished wishes and proposes lessons, which you keep or drop.
@@ -365,7 +365,7 @@ the single effective push URL with gh and refuses public or unknown visibility. 
 push destinations are refused. File-tool writes and literal redirects use canonical paths;
 paths containing parent traversal are refused.
 
-recurring.md holds enabled checks, cadences and dates (dependencies, secrets, loose ends and CI
+recurring.md holds enabled checks and cadences, and recurring-state.md their dates (dependencies, secrets, loose ends and CI
 weekly; a security review of new commits and a docs check every 28 days; all on). A seventh check
 ships off: it reads your mail, through a connector you already have, for replies you owe or are
 waiting on, and compares it with files for matters you track. It can also update an online record

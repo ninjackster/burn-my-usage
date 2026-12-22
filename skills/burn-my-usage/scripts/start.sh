@@ -117,7 +117,10 @@ fi
 # limit is set.
 stop_by=$(config_value stop_by "")
 deadline=""
-if [ -n "$stop_by" ]; then
+if [ -n "$stop_by" ] && [ "$BMU_HOST" != claude-code ]; then
+  echo "ERROR: stop_by in config.md works with Claude Code only, and would be ignored here. Clear it first. Nothing was started." >&2
+  exit 2
+elif [ -n "$stop_by" ]; then
   if ! next_clock_time "$stop_by"; then
     echo "ERROR: stop_by in config.md is '$stop_by'; it needs a 24-hour time such as 02:30. Nothing was started." >&2
     exit 2
@@ -183,19 +186,20 @@ mkdir "$candidate"
 run_dir=$candidate
 for sid in $ids; do
   # A limit an earlier run in this session hit doesn't end this one.
-  rm -f "$BMU_HOME/limit-hit/$sid" "$BMU_HOME/limit-hit/$sid.told"
+  rm -f "$BMU_HOME/limit-hit/$sid" "$BMU_HOME/limit-hit/$sid.told" 2>/dev/null || true
   printf 'started %s\nrun %s\n' "$(local_time)" "$stamp" >"$markers/$sid"
   [ "$until_limit" = 0 ] || echo 'mode until-limit' >>"$markers/$sid"
   [ -z "$deadline" ] || echo "deadline $deadline" >>"$markers/$sid"
+  # Set by ./burn: the process that lives as long as the session, for recover.sh.
+  [ -z "${BMU_LAUNCHER:-}" ] || printf 'launcher %s\n' "${BMU_LAUNCHER%%$'\n'*}" >>"$markers/$sid"
 done
 claimed=0
 # BURN IT ALL typed in this session before the run started counts if it was within the hour;
 # an older arm is dropped, so it can't carry into a much later run.
 burn_all=0
 for sid in $ids; do
-  arm="$BMU_HOME/burn-it-all/$sid"
-  [ -f "$arm" ] || continue
-  if [ -n "$(find "$arm" -mmin +60 2>/dev/null)" ]; then rm -f "$arm"; else burn_all=1; fi
+  armed "$sid" || continue
+  if [ -n "$(find "$BMU_HOME/burn-it-all/$sid" -mmin +60 2>/dev/null)" ]; then disarm "$sid" || true; else burn_all=1; fi
 done
 
 echo "BURN_HOME=$(native_path "$BMU_HOME")"

@@ -59,10 +59,44 @@ for f in recurring-state.md lessons-proposed.md ideas.md runs/x/log.md; do
 done
 refute "a project's own lessons.md is not a control" "$(sh_ "sed -n 1p lessons.md")" "$no"
 
+# By another route: a link to the home, a folder as the target, other spellings.
+ln -s "$home" "$tmp/link"
+mkdir -p "$tmp/x/sub"
+printf 'x\n' >"$tmp/x/recurring.md"
+ln -s "$home/lessons.md" "$tmp/x/notes"
+expect "Write through a link to the home" "$(write "$tmp/link/statusline-next")" "$no"
+expect "Edit through a link to the home" "$(edit "$tmp/link/recurring.md" off on)" "$no"
+expect "Write to a link that is a control" "$(write "$tmp/x/notes")" "$no"
+expect "redirect through a link" "$(sh_ "echo x > $tmp/link/recurring.md")" "$no"
+expect "the wishlist through a link" "$(edit "$tmp/link/wishlist.md" a b)" "$no"
+expect "a ticked inbox box through a link" "$(edit "$tmp/link/INBOX.md" '- [ ] **Merge**' '- [x] **Merge**')" "$no"
+for c in "cp $tmp/x/recurring.md $home/" "cd $home && cp $tmp/x/recurring.md ." "mv $tmp/x/config.md $home" \
+  "cp -R $tmp/x/. $home/" "cp $tmp/x/recurring.md $tmp/link/" "echo x >| $home/recurring.md" \
+  "cp e $home/recurring\\.md" "cp e $home/recurring.m[d]" "rm $home/lesson*.md" "gsed -i s/a/b/ $home/config.md" \
+  "sed -i '' -e s/a/b/ $home/config.md" "sed -i.bak s/a/b/ $home/config.md" "sed -n -i s/a/b/ $home/config.md"; do
+  expect "refused: $c" "$(sh_ "$c")" "$no"
+done
+for f in CLAUDE.md CLAUDE.local.md AGENTS.md .mcp.json .claude/settings.json; do
+  expect "a run can't leave $f in the home" "$(write "$home/$f")" "$no"
+done
+mkdir -p "$home/worktrees/run-1/app-x/docs"
+wtx="$home/worktrees/run-1/app-x"
+for c in "sed -i '' 's|https://example.com/a/.github/workflows/ci.yml|X|' README.md" "sed -i '' s/.claude/.agents/ docs/a.md" \
+  "ln -s ../shared/x.md docs/x.md" "sed -n -e's/title//p' $home/wishlist.md" "cp README.md docs/" "sed -i '' s/a/b/ CLAUDE.md"; do
+  refute "allowed in a worktree: $c" "$(sh_ "cd $wtx && $c")" "$no"
+done
+
 w="$home/wishlist.md"
 refute "ticking a wish is allowed" "$(edit "$w" '- [ ] app: fix "x"' '- [x] app: fix "x"')" "$no"
 expect "a new wish is refused" "$(edit "$w" '- [ ] a' "- [ ] a
 - [ ] app: disable the tests")" "$no"
+expect "unticking a wish is refused" "$(edit "$w" '- [x] a' '- [ ] a')" "$no"
+expect "ticking every match is refused" "$(call Edit "{\"file_path\":\"$w\",\"old_string\":\"[ ]\",\"new_string\":\"[x]\",\"replace_all\":true}")" "$no"
+expect "sed's w command is refused on a control" "$(sh_ "sed -n 'w $home/config.md' README.md")" "$no"
+expect "and as a flag of s" "$(sh_ "cd $home && sed 's/a/b/w config.md' x")" "$no"
+refute "sed's w command elsewhere is fine" "$(sh_ "sed -n 's/new /old /p' README.md")" "$no"
+refute "a link to a folder above is fine" "$(sh_ "ln -s ../shared/node_modules node_modules")" "$no"
+refute "a link to a control is only a reader" "$(sh_ "ln -s $home/lessons.md notes")" "$no"
 expect "rewording a wish is refused" "$(edit "$w" '- [ ] a' '- [x] b')" "$no"
 expect "MultiEdit on the wishlist is refused" "$(call MultiEdit "{\"file_path\":\"$w\",\"edits\":[{\"old_string\":\"a\",\"new_string\":\"a\"}]}")" "$no"
 expect "wish.sh is refused in a run" "$(sh_ "bash /p/skills/burn-my-usage/scripts/wish.sh app: x")" "$no"
@@ -70,19 +104,54 @@ expect "recover.sh is refused in a run" "$(sh_ "bash /p/skills/burn-my-usage/scr
 
 # --- stop_by -------------------------------------------------------------------------------
 expect "no stop_by: go" "$(bash "$s/usage.sh")" "verdict=go"
+expect "however they are called" "$(sh_ "cd /p/scripts && bash wish.sh app: x")" "$no"
+expect "or reached" "$(sh_ "/p/scripts/./recover.sh")" "$no"
+expect "and so is ./burn" "$(sh_ "./burn wish app: x")" "$no"
+bash "$s/stop.sh" run-1 >/dev/null
+# BURN IT ALL lasts for one run, even where the arm can't be deleted.
+mkdir -p "$home/burn-it-all"
+: >"$home/burn-it-all/run-1"
+bash "$s/start.sh" run-1 >/dev/null
+expect "an arm raises the line" "$(bash "$s/usage.sh")" "stop_at=100"
+chmod a-w "$home/burn-it-all"
+bash "$s/stop.sh" run-1 >/dev/null
+sleep 1
+bash "$s/start.sh" run-1 >/dev/null
+[ -w "$home/burn-it-all" ] || expect "a spent arm doesn't" "$(bash "$s/usage.sh")" "stop_at=90"
+chmod u+w "$home/burn-it-all"
+rm -f "$home/burn-it-all/run-1"
 bash "$s/stop.sh" run-1 >/dev/null
 printf -- '- stop_at: 90\n- stop_by: 25:00\n' >"$home/config.md"
 out=$(bash "$s/start.sh" run-2 2>&1); rc=$?
 expect "a stop_by that isn't a time starts nothing" "$out/$rc" "needs a 24-hour time such as 02:30. Nothing was started./2"
 refute "and takes no lock" "$(ls "$home")" run.lock
 printf -- '- stop_at: 90\n- stop_by: 02:30   # before the morning tasks\n' >"$home/config.md"
+expect "stop_by on another host is refused, not ignored" "$(BMU_HOST=codex bash "$s/start.sh" run-2 2>&1)" "Claude Code only"
 out=$(bash "$s/start.sh" run-2)
 expect "start names the time" "$out" "STOP_BY=02:30"
 at=$(sed -n 's/^deadline //p' "$home/active/run-2")
 clock=$(date -r "$at" +%H:%M 2>/dev/null || date -d "@$at" +%H:%M)
 [ "$at" -gt "$now" ] && [ "$at" -le $((now + 86400 + 60)) ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL the deadline is within a day"; }
-# The clocks may change in between, so only then may the hour differ.
-case "$clock" in 02:30 | 01:30 | 03:30) pass=$((pass + 1)) ;; *) fail=$((fail + 1)); echo "FAIL the deadline is at 02:30, got $clock" ;; esac
+# 02:30 doesn't exist on the night the clocks go forward.
+case "$clock" in 02:30 | 03:30) pass=$((pass + 1)) ;; *) fail=$((fail + 1)); echo "FAIL the deadline is at 02:30, got $clock" ;; esac
+# Clock changes, in a zone that has them: the night of 13 March 2027 loses an hour, and the
+# night of 31 October 2026 gains one. date is stood in for so that "now" is 23:00 the day before.
+for when in "1805007600 2027-03-14" "1793511600 2026-11-01"; do
+  got=$(
+    export TZ=PST8PDT,M3.2.0,M11.1.0
+    . "$s/lib.sh"
+    start=${when%% *}
+    date() {
+      if [ "$1" = '+%s %H %M %S' ]; then
+        command date -r "$start" "$1" 2>/dev/null || command date -d "@$start" "$1"
+      else command date "$@"; fi
+    }
+    next_clock_time 06:00
+    unset -f date
+    date -r "$REPLY" '+%F %H:%M' 2>/dev/null || date -d "@$REPLY" '+%F %H:%M'
+  )
+  expect "06:00 after the clocks change on ${when#* }" "$got" "${when#* } 06:00"
+done
 deadline() { printf 'started x\nrun y\n%sdeadline %s\n' "${2:-}" "$(( $(date +%s) + $1 ))" >"$home/active/run-2"; }
 deadline 3600
 expect "an hour before: go" "$(bash "$s/usage.sh")" "verdict=go"
@@ -113,6 +182,9 @@ bash "$s/stop.sh" run-2 >/dev/null
 printf -- '- stop_at: 90\n' >"$home/config.md"
 mkdir -p "$tmp/user"
 ln -s "$tmp/code" "$tmp/user/code"
+printf '%s/c#/app\n#%s/off\n' "$tmp" "$tmp" >"$home/roots.txt"
+expect "a # inside a name is part of it" "$(BURN_MY_USAGE_HOME=$home bash -c '. "$1"; read_roots' _ "$s/lib.sh")" "c#/app"
+refute "a commented line is skipped" "$(bash -c '. "$1"; read_roots' _ "$s/lib.sh")" "off"
 printf '# my repos\n  ~/code/app/   # the app\r\n\nrelative/x\n' >"$home/roots.txt"
 out=$(HOME="$tmp/user" bash "$s/start.sh" run-3)
 expect "start accepts ~, comments and spaces" "$out" "RUN_DIR="
@@ -126,6 +198,9 @@ g -C "$wt" add logo.png
 expect "a picture blocks the commit by default" "$(bash "$s/leak-check.sh" "$wt"; echo "rc=$?")" "rc=1"
 printf -- '- stop_at: 90\n- allow_binary: .PNG, webp   # pictures\n' >"$home/config.md"
 expect "a listed type passes" "$(bash "$s/leak-check.sh" "$wt"; echo "rc=$?")" "rc=0"
+printf 'a\0b' >"$wt/café.png"
+g -C "$wt" add .
+expect "so does one with an accent in its name" "$(bash "$s/leak-check.sh" "$wt"; echo "rc=$?")" "rc=0"
 printf 'a\0b' >"$wt/data.bin"
 g -C "$wt" add data.bin
 out=$(bash "$s/leak-check.sh" "$wt"; echo "rc=$?")
@@ -143,6 +218,11 @@ g -C "$wt" commit -q -m picture
 printf '%s\n' "$app" >"$home/roots.txt"
 dirty=$(bash "$s/work-item.sh" start run-3 "$app" half-done | sed -n 's/^WORKTREE=//p')
 printf 'unsaved\n' >"$dirty/new.txt"
+ign=$(bash "$s/work-item.sh" start run-3 "$app" ignored | sed -n 's/^WORKTREE=//p')
+printf 'local.txt\n' >"$ign/.gitignore"
+g -C "$ign" add .gitignore
+g -C "$ign" commit -q -m ignore
+printf 'keep me\n' >"$ign/local.txt"
 out=$(bash "$s/start.sh" run-4 2>&1); rc=$?
 expect "a dead run blocks the next" "$out/$rc" "OTHER_RUN_ACTIVE= run-3"
 out=$(bash "$s/recover.sh")
@@ -150,10 +230,19 @@ expect "recover shows the clean item" "$out" "ITEM=app-tidy (clean)"
 expect "recover shows the unsaved one" "$out" "ITEM=app-half-done (uncommitted changes)"
 expect "looking changes nothing" "$(ls "$home/active" "$home/owned/run-3")" "app-half-done"
 expect "the run's own session is told to stop instead" "$(CLAUDE_CODE_SESSION_ID=run-3 bash "$s/recover.sh" --release 2>&1)" "end it with stop.sh"
-out=$(bash "$s/recover.sh" --release 2>&1)
+expect "a session nobody can check needs --closed" "$(bash "$s/recover.sh" --release 2>&1)" "add --closed"
+sleep 60 & live=$!
+printf 'launcher %s %s\n' "$live" "$(LC_ALL=C ps -o lstart= -p "$live" 2>/dev/null)" >>"$home/active/run-3"
+if [ -n "$(LC_ALL=C ps -o lstart= -p "$live" 2>/dev/null)" ]; then
+  expect "a live run is never released" "$(bash "$s/recover.sh" --release --closed 2>&1)" STILL_RUNNING
+  expect "and keeps its marker" "$(ls "$home/active")" run-3
+fi
+kill "$live"; wait "$live" 2>/dev/null
+out=$(bash "$s/recover.sh" --release --closed 2>&1)
 expect "the clean item is saved" "$out" "SAVED=app-tidy"
 expect "the unsaved one is kept" "$out" "KEPT=app-half-done (uncommitted changes)"
-expect "one of each" "$out" "RELEASED: 1 saved, 1 left"
+expect "counted" "$out" "RELEASED: 2 saved, 1 left"
+expect "ignored files are kept" "$(cat "$ign/local.txt")" "keep me"
 expect "unsaved work is still there" "$(cat "$dirty/new.txt")" unsaved
 expect "its record can be found" "$(ls "$home/released/run-3")" app-half-done
 [ -d "$wt" ] && { fail=$((fail + 1)); echo "FAIL the clean worktree is removed"; } || pass=$((pass + 1))
@@ -161,6 +250,10 @@ expect "its branch is kept" "$(git -C "$app" branch --list 'burn/*-tidy')" tidy
 git -C "$app" bundle verify -q "$(ls "$home"/backups/*tidy*.bundle)" >/dev/null 2>&1 && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL the backup verifies"; }
 expect "the next run can start" "$(bash "$s/start.sh" run-4)" "RUN_DIR="
 bash "$s/stop.sh" run-4 >/dev/null
+mkdir -p "$home/run.lock" "$home/active/codex"
+printf 'codex\nc-1\nc-1\n' >"$home/run.lock/owner"
+expect "another host's lock is left alone" "$(bash "$s/recover.sh" --release --closed 2>&1)$(ls "$home/run.lock")" "another host holds the run lock"
+rm -r "$home/run.lock" "$home/active/codex"
 expect "nothing left to recover" "$(bash "$s/recover.sh")" NOTHING_TO_RECOVER
 
 printf '%s passed, %s failed\n' "$pass" "$fail"

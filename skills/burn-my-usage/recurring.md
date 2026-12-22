@@ -209,7 +209,8 @@ Do this check after the others, and only as written:
      meanwhile stops yours. Read again and try once more, then leave it. Replace text only where
      it occurs once. Read the result back.
    - **Permission:** the guard refuses every connector tool you haven't listed in
-     `guard-allow-mcp.txt`, the search and read tools this check needs included. For this update, put a line
+     `guard-allow-mcp.txt`, the search and read tools this check needs included (and under `./burn`
+     connectors are off altogether, so this check needs a normal install). For this update, put a line
      such as `mcp__docs__update_doc documentId=<id>` in `guard-allow-mcp.txt`. A line with the tool
      alone would allow every document you have. Refused: don't retry. Put the exact edits on the
      list, for a session with you present.

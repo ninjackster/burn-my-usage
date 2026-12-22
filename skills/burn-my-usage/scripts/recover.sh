@@ -4,7 +4,10 @@
 # any terminal once that session is closed.
 #   bash recover.sh             show what the dead run left; change nothing
 #   bash recover.sh --release   save what can be saved, then release the run
+#   bash recover.sh --release --closed   the same, for a run that ./burn didn't start: nothing
+#                               here can tell whether its session is open, so you say it's closed
 #
+# A run started with ./burn records its process, and is refused while that is still running.
 # --release never deletes work. A clean item is bundled, checked and its worktree removed, as a
 # normal finish does. Anything else (uncommitted changes, a proof worktree, a failed backup)
 # stays in its folder, and its record moves to <burn home>/released/ so you can find it.
@@ -13,12 +16,20 @@ set -u
 . "$(dirname "$0")/lib.sh"
 
 release=0
-case "${1:-}" in
-  "") ;;
-  --release) release=1 ;;
-  *) echo "usage: recover.sh [--release]" >&2; exit 2 ;;
-esac
+closed=0
+for arg in "$@"; do
+  case "$arg" in
+    --release) release=1 ;;
+    --closed) closed=1 ;;
+    *) echo "usage: recover.sh [--release [--closed]]" >&2; exit 2 ;;
+  esac
+done
 [ "$BMU_HOST" = claude-code ] || { echo "ERROR: recover.sh supports Claude Code runs only" >&2; exit 2; }
+
+if [ -f "$BMU_HOME/run.lock/owner" ] && [ "$(sed -n '1p' "$BMU_HOME/run.lock/owner")" != claude-code ]; then
+  echo "ERROR: another host holds the run lock; recover.sh handles Claude Code runs only" >&2
+  exit 2
+fi
 
 # The run's sessions: the lock's, plus any marker left without one.
 ids=$( { lock_ids; ls "$BMU_HOME/active" 2>/dev/null; } | sort -u)
@@ -36,6 +47,23 @@ for sid in $sessions; do
     echo "ERROR: this is the run's own session; end it with stop.sh" >&2
     exit 2
   fi
+  # The start time too: a process number is used again after a restart.
+  launcher=$(sed -n 's/^launcher //p' "$BMU_HOME/active/$sid" 2>/dev/null | head -n 1)
+  pid=${launcher%% *}
+  case "$pid" in
+    "" | *[!0-9]*)
+      if [ "$release" = 1 ] && [ "$closed" = 0 ]; then
+        echo "ERROR: can't tell whether session $sid is still open. Close it, then add --closed" >&2
+        exit 2
+      fi
+      ;;
+    *)
+      if [ "$(LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null)" = "${launcher#* }" ]; then
+        echo "STILL_RUNNING: the run's session is open (process $pid). Stop it there with /burn-my-usage:burn-my-usage stop, or close it first." >&2
+        exit 2
+      fi
+      ;;
+  esac
 done
 
 saved=0
@@ -76,6 +104,11 @@ for sid in $sessions; do
         rm -f "$owner"
         saved=$((saved + 1))
         echo "SAVED=$item $branch at $sha"
+        # Files git ignores aren't in the bundle, so a folder that has any stays.
+        if [ -n "$(git -C "$wt" status --porcelain --ignored 2>/dev/null)" ]; then
+          echo "LEFTOVER=$wt (saved, but it also holds ignored files; delete it when you don't need them)"
+          continue
+        fi
         # Not forced: a folder git won't remove is the user's to look at.
         git --git-dir="$common" worktree remove "$wt" 2>/dev/null || echo "LEFTOVER=$wt"
         continue

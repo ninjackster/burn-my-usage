@@ -24,6 +24,7 @@ cat >"$tmp/fake/claude" <<'FAKE'
 if [ "${1:-}" = --version ]; then echo "${FAKE_VERSION:-2.1.352} (Claude Code)"; exit 0; fi
 if [ "${1:-}" = auth ]; then exit "${FAKE_AUTH:-0}"; fi
 printf 'cwd=%s\n' "$PWD" >"$FAKE_OUT"
+printf 'launcher=%s\n' "${BMU_LAUNCHER:-}" >>"$FAKE_OUT"
 printf 'cache=%s\n' "${npm_config_cache:-}" >>"$FAKE_OUT"
 printf 'arg=%s\n' "$@" >>"$FAKE_OUT"
 FAKE
@@ -77,11 +78,36 @@ expect "so are git hooks" "$out" "\"$HOME/code/app/.git/hooks\""
 if command -v node >/dev/null 2>&1; then
   printf '%s' "$out" | node -e 'JSON.parse(require("fs").readFileSync(0,"utf8"))' && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL settings are valid JSON"; }
 fi
+# A repository git can't read must not make its checkout writable.
+mkdir -p "$HOME/broken/app3"
+printf 'gitdir: /nonexistent\n' >"$HOME/broken/app3/.git"
+printf '%s\n' "$HOME/broken" >>"$home/roots.txt"
+refute "a broken repository isn't opened for writing" "$(bash "$burn" settings | grep allowWrite)" "app3"
+expect "and check says so" "$(bash "$burn" check)" "FIX   git can't read"
+printf '%s\n' "$HOME/code/app" >"$home/roots.txt"
+mkdir -p "$HOME/.work/code"
+cp -R "$HOME/code/app" "$HOME/.work/code/app"
+printf '%s\n' "$HOME/.work/code" >"$home/roots.txt"
+expect "a hidden folder can be a root" "$(bash "$burn" check)" ".work/code/app"
+expect "for the scan too" "$(bash "$here/../skills/burn-my-usage/scripts/repo-check.sh" --no-fetch "$HOME/.work/code")" "app  "
+mkdir "$home/run.lock"
+expect "a held lock blocks a run" "$(bash "$burn" check)" "FIX   a run holds the lock"
+bash "$burn" status >/dev/null 2>&1 && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL status works during a run"; }
+rmdir "$home/run.lock"
+sed 's/^- allowed_hosts:.*/- allowed_hosts:   # none/' "$home/config.md" >"$tmp/c"
+cp "$home/config.md" "$tmp/config.keep" && cp "$tmp/c" "$home/config.md"
+expect "a blank host list means none" "$(bash "$burn" settings)" '"allowedDomains": []'
+cp "$tmp/config.keep" "$home/config.md"
+ln -s "$HOME/code" "$HOME/src"
+printf '%s\n' "$HOME/src" >"$home/roots.txt"
+expect "a linked folder of repositories is searched" "$(bash "$burn" check)" "/src/app"
+printf '%s\n' "$HOME/code/app" >"$home/roots.txt"
 bash "$burn" run >/dev/null
 out=$(cat "$FAKE_OUT")
 expect "starts in the burn home" "$out" "cwd=$home"
 expect "loads this copy of the plugin" "$out" "arg=$(cd "$here/.." && pwd -P)"
 expect "no other MCP servers" "$out" "arg=--strict-mcp-config"
+case "$(sed -n 's/^launcher=//p' "$FAKE_OUT")" in [0-9]*:*) pass=$((pass + 1)) ;; *) [ -z "$(ps -o lstart= -p $$ 2>/dev/null)" ] || { fail=$((fail + 1)); echo "FAIL the session's process is recorded"; } ;; esac
 expect "auto mode" "$out" "arg=auto"
 refute "never bypass" "$out" "bypassPermissions"
 expect "without the user's own settings" "$out" "arg=--setting-sources"
@@ -103,12 +129,12 @@ if command -v sandbox-exec >/dev/null 2>&1 && sandbox-exec -p '(version 1)(allow
   git -C "$app" config user.name t
   git -C "$app" config user.email t@example.com
   work="$tmp/scratch"
-  mkdir -p "$work"
+  mkdir -p "$work" "$home/burn-it-all"
   {
     echo '(version 1)(allow default)(deny file-write*)'
     printf '(allow file-write* (subpath "%s") (subpath "%s") (subpath "%s") (subpath "/dev"))\n' "$home" "$app/.git" "$work"
-    printf '(deny file-write* (subpath "%s") (literal "%s") (literal "%s")\n' "$app/.git/hooks" "$app/.git/config" "$app/.git/config.lock"
-    bash "$burn" settings | sed -n 's/.*"denyWrite": \[\(.*\)\].*/\1/p' | awk '{ n = split($0, p, /, /); for (i = 1; i <= n; i++) print "(literal " p[i] ")" }'
+    echo '(deny file-write*'
+    bash "$burn" settings | sed -n 's/.*"denyWrite": \[\(.*\)\].*/\1/p' | awk '{ n = split($0, p, /, /); for (i = 1; i <= n; i++) print "(subpath " p[i] ")" }'
     echo ')'
   } >"$tmp/limits.sb"
   boxed() { TMPDIR="$work" sandbox-exec -f "$tmp/limits.sb" "$@" 2>&1; }
@@ -117,9 +143,14 @@ if command -v sandbox-exec >/dev/null 2>&1 && sandbox-exec -p '(version 1)(allow
   boxed bash "$sc/start.sh" --run box >/dev/null
   wt=$(boxed bash "$sc/work-item.sh" start box "$app" item | sed -n 's/^WORKTREE=//p')
   boxed sh -c "echo hi >'$wt/n.txt' && git -C '$wt' add n.txt && git -C '$wt' commit -qm n" >/dev/null
-  for f in "$home/config.md" "$home/lessons.md" "$app/README.md" "$app/.git/hooks/pre-commit" "$HOME/x"; do
+  for f in "$home/config.md" "$home/lessons.md" "$app/README.md" "$app/.git/hooks/pre-commit" "$app/.git/config" "$home/burn-it-all/box" "$HOME/x"; do
     expect "a program can't write ${f#"$HOME"/}" "$(boxed sh -c "echo x >>'$f'")" "not permitted"
   done
+  tip=$(git -C "$app" rev-parse main)
+  boxed git -C "$app" update-ref refs/heads/main "$(git -C "$wt" rev-parse HEAD)" >/dev/null
+  expect "a program can't move main" "$(git -C "$app" rev-parse main)" "$tip"
+  boxed git -C "$app" config core.hooksPath /x >/dev/null
+  refute "or change git's settings" "$(cat "$app/.git/config")" hooksPath
   expect "an item is saved" "$(boxed bash "$sc/work-item.sh" finish box "$app" item)" "SAVED="
   boxed bash "$sc/work-item.sh" proof box "$app" item >/dev/null
   out=$(boxed bash "$sc/work-item.sh" discard box "$app" item)

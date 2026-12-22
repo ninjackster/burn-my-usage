@@ -158,6 +158,39 @@ secret_path() {
 
 # Files the run may read but never change: agent and CI configuration, git internals, and the
 # run's own controls.
+#
+# REPLY = where a path really leads: a link in the last place is followed, and the deepest folder
+# that exists is resolved. A name comparison alone is defeated by a link to the burn home.
+real_path() {
+  local p=$1 rest="" l n=0
+  REPLY=$p
+  case "$p" in /* | [A-Za-z]:/*) ;; *) return 0 ;; esac
+  while [ -L "$p" ] && [ "$n" -lt 20 ]; do
+    l=$(readlink "$p") || break
+    case "$l" in /* | [A-Za-z]:/*) p=$l ;; *) p="${p%/*}/$l" ;; esac
+    n=$((n + 1))
+  done
+  while [ ! -d "$p" ]; do
+    case "$p" in */*) ;; *) return 0 ;; esac
+    rest="/${p##*/}$rest"
+    p=${p%/*}
+    [ -n "$p" ] || p=/
+  done
+  p=$(cd -P "$p" 2>/dev/null && pwd -P) || return 0
+  norm "${p%/}$rest"
+}
+
+# REPLY = the path as it sits under the burn home ($home_n/...), however it was reached, or "".
+home_form() {
+  local p
+  norm "$1"
+  p=$REPLY
+  if under "$p" "$home_n"; then return 0; fi
+  if [ -z "${home_real:-}" ]; then real_path "$home_n"; home_real=$REPLY; fi
+  real_path "$p"
+  if under "$REPLY" "$home_real"; then REPLY="$home_n${REPLY:${#home_real}}"; else REPLY=""; fi
+}
+
 protected_path() {
   norm "$1"
   local p=$REPLY
@@ -167,8 +200,35 @@ protected_path() {
   esac
   case "$p" in
     "$home_n"/config.md | "$home_n"/guard-deny.txt | "$home_n"/guard-allow-mcp.txt | "$home_n"/guard-allow-ssh.txt | "$home_n"/roots.txt | "$home_n"/statusline-next | "$home_n"/launch-settings.json | "$home_n"/recurring.md | "$home_n"/lessons.md | "$home_n"/wishlist.md | "$home_n"/bin | "$home_n"/bin/* | "$home_n"/active | "$home_n"/active/* | "$home_n"/owned | "$home_n"/owned/* | "$home_n"/run.lock | "$home_n"/run.lock/* | "$home_n"/usage | "$home_n"/usage/* | "$home_n"/usage.json | "$home_n"/guard.log | "$home_n"/burn-it-all | "$home_n"/burn-it-all/* | "$home_n"/limit-hit | "$home_n"/limit-hit/* | "$home_n"/page-answers | "$home_n"/page-answers/*) return 0 ;;
+    # Instructions and servers a session started in the burn home (./burn) would load.
+    "$home_n"/claude.md | "$home_n"/claude.local.md | "$home_n"/agents.md | "$home_n"/.mcp.json) return 0 ;;
   esac
+  # The same file by another route. Checked once: the second look is at the resolved path.
+  if [ -z "${2:-}" ]; then
+    home_form "$p"
+    [ -n "$REPLY" ] && protected_path "$REPLY" again && return 0
+    real_path "$p"
+    norm "$REPLY"
+    [ "$REPLY" = "$p" ] || { protected_path "$REPLY" again && return 0; }
+  fi
   return 1
+}
+
+# Refuses a shell command's write to a run control. $1 = the path. The home itself counts, since
+# copying a folder onto it replaces what is inside, and so does a pattern that could match there.
+deny_control() {
+  local h
+  home_form "$1"
+  h=$REPLY
+  if [ -n "$h" ]; then
+    [[ $h == "$home_n" ]] && deny "the command writes to the burn home itself; name a file in the run's own folder instead"
+    protected_path "$h" again && deny "the command changes a run control; use the run scripts to manage it"
+    case "${h#"$home_n"/}" in
+      */*) ;;
+      *[\*\?\[]*) deny "a pattern in the burn home could match a run control; name the file" ;;
+    esac
+  fi
+  return 0
 }
 
 under() { # path, dir: is path inside dir (both normalised)?
@@ -237,7 +297,8 @@ outside_roots() {
   done
   [ -s "$home/roots.txt" ] || return 0
   while IFS= read -r r || [ -n "$r" ]; do
-    r=${r%%#*}
+    # A comment starts the line or follows a space, so a folder named c# keeps its name.
+    case "$r" in "#"*) continue ;; *[[:space:]]"#"*) r=${r%%[[:space:]]"#"*} ;; esac
     r=${r%$'\r'}
     r=${r#"${r%%[![:space:]]*}"}
     r=${r%"${r##*[![:space:]]}"}
@@ -256,6 +317,10 @@ outside_roots() {
 check_wishlist_edit() {
   local before after
   [ "$tool" = Edit ] || deny "wishlist.md is the user's list. A run only ticks an item it has built, with the Edit tool; suggestions go in ideas.md"
+  local re='"replace_all"[[:space:]]*:[[:space:]]*true'
+  [[ $input =~ $re ]] && deny "tick one wish at a time in wishlist.md, not every match"
+  [ "$(json_all new_string | count_ticks)" -gt "$(json_all old_string | count_ticks)" ] ||
+    deny "a run only ticks items in wishlist.md; it never unticks one"
   before=$(json_all old_string | sed 's/^"old_string"[[:space:]]*:[[:space:]]*//; s/\[[xX]\]/[ ]/g')
   after=$(json_all new_string | sed 's/^"new_string"[[:space:]]*:[[:space:]]*//; s/\[[xX]\]/[ ]/g')
   [ -n "$before" ] && [ "$before" = "$after" ] ||
@@ -310,7 +375,7 @@ check_file_tool() {
   else
     cost_gate
   fi
-  norm "$p"
+  home_form "$p"
   case "$REPLY" in "$home_n"/wishlist.md) check_wishlist_edit; return 0 ;; esac
   if protected_path "$p" || { [ -n "$lp" ] && protected_path "$lp"; }; then
     deny "$p is agent, CI or git configuration, or one of the run's own controls. Changing it changes what runs with the user's credentials, so it needs the user: write it up as a question in the inbox"
@@ -319,7 +384,7 @@ check_file_tool() {
     deny "$p is outside the folders this run may change (roots.txt in the burn home)"
   fi
   protect_checkout "$p"
-  norm "$p"
+  home_form "$p"
   case "$REPLY" in "$home_n"/inbox.md) check_inbox_edit ;; esac
 }
 
@@ -1261,6 +1326,46 @@ ssh_allowed() {
   return 1
 }
 
+# Wishes come only from the user, and recovery releases a run that has died: neither is a live
+# run's to use.
+user_script() {
+  case "$1" in
+    wish.sh) deny "only the user adds wishes; put a suggestion in ideas.md" ;;
+    recover.sh) deny "recover.sh is for the user, after a run has died; a live run ends with stop.sh" ;;
+  esac
+}
+
+# sed writes when it edits in place, or when its script names a file (the w command, or the w flag
+# of s). The script itself isn't a path, however much it looks like one.
+check_sed() { # directory, then the words after sed
+  local dir=$1 a inplace=0 script=0 value=0 re='^-[nerusz]*i' files=()
+  shift
+  for a in "$@"; do
+    unquote "$a"
+    a=$REPLY
+    if [ "$value" = 1 ]; then value=0; script=1
+    else
+      case "$a" in
+        "") continue ;;
+        --in-place*) inplace=1; continue ;;
+        --expression | --file) value=1; continue ;;
+        --expression=* | --file=*) script=1; a=${a#*=} ;;
+        --*) continue ;;
+        -*[ef]) case "$a" in -i*) inplace=1; continue ;; esac; value=1; continue ;;
+        -[ef]?*) script=1; a=${a:2} ;;
+        -*) [[ $a =~ $re ]] && inplace=1; continue ;;
+        *) if [ "$script" = 1 ]; then files[${#files[@]}]=$a; continue; fi; script=1 ;;
+      esac
+    fi
+    case "$a" in *w[[:space:]]*) resolve_path "${a##*w[[:space:]]}" "$dir"; [ -z "$REPLY" ] || deny_control "$REPLY" ;; esac
+  done
+  [ "$inplace" = 1 ] || return 0
+  for a in ${files[@]+"${files[@]}"}; do
+    resolve_path "$a" "$dir"
+    [ -z "$REPLY" ] || deny_control "$REPLY"
+  done
+}
+
 check_segment() {
   # $1 = directory, $2 = one simple command
   local dir=$1 w largs a target
@@ -1276,29 +1381,45 @@ check_segment() {
   largs=" $* "
   # Direct filesystem mutators must not change run controls. Resolve each argument against
   # the command's working directory, so an unrelated project's config.md remains usable.
-  # sed only when it edits in place; dd names its target in of=.
-  a=$w
-  if [ "$w" = sed ]; then
-    a=
-    for target in "$@"; do
-      unquote "$target"
-      case "$REPLY" in --in-place* | -i* | -[a-z]*i*) a=sed ;; esac
-    done
-  fi
-  case "$a" in
-    sed | dd | ln | cp | mv | rm | rmdir | del | erase | unlink | truncate | touch | install | chmod | tee | set-content | add-content | out-file | clear-content | remove-item | move-item | copy-item | rename-item | new-item)
+  case "$w" in
+    sed | gsed) check_sed "$dir" "$@" ;;
+    dd | ln | cp | mv | rm | rmdir | del | erase | unlink | truncate | touch | install | chmod | tee | set-content | add-content | out-file | clear-content | remove-item | move-item | copy-item | rename-item | new-item)
+      local last="" dest
       for a in "$@"; do
         unquote "$a"
-        case "$REPLY" in -*) continue ;; of=*) [ "$w" = dd ] && REPLY=${REPLY#of=} ;; esac
-        resolve_path "$REPLY" "$dir"
+        case "$REPLY" in -*) ;; *) last=$REPLY ;; esac
+      done
+      dest=""
+      case "$w" in cp | mv | install) resolve_path "$last" "$dir"; [ -n "$REPLY" ] && [ -d "$REPLY" ] && dest=$REPLY ;; esac
+      for a in "$@"; do
+        unquote "$a"
+        a=$REPLY
+        case "$w:$a" in *:-*) continue ;; dd:of=*) a=${a#of=} ;; dd:*) continue ;; esac
+        # A link changes the place it is made, not what it points to.
+        [ "$w" = ln ] && [ "$a" != "$last" ] && continue
+        # An escaped name is the same name to the shell.
+        [ "$windows" = 1 ] || a=${a//\\/}
+        resolve_path "$a" "$dir"
         target=$REPLY
         [ -n "$target" ] || continue
         norm "$target"
         target=$REPLY
-        [ "$w" = sed ] || [ "$w" = dd ] || reject_parent_write "$target"
-        case "$target" in "$home_n"/*) protected_path "$target" && deny "the command changes a run control; use the run scripts to manage it" ;; esac
+        [ "$w" = dd ] || reject_parent_write "$target"
+        deny_control "$target"
+        # Into a folder, the file keeps its own name.
+        [ -z "$dest" ] || [ "$a" = "$last" ] || deny_control "$dest/${target##*/}"
       done
       ;;
+    bash | sh | zsh | dash | ksh | source | .)
+      for a in "$@"; do
+        unquote "$a"
+        case "$REPLY" in -*) continue ;; esac
+        user_script "${REPLY##*/}"
+        break
+      done
+      ;;
+    burn) case "${1:-}" in check | settings | help | "") ;; *) deny "./burn is how the user starts and manages runs; a run never uses it" ;; esac ;;
+    *) user_script "$w" ;;
   esac
   case "$w" in
     sudo | doas | su | runas) deny "$w runs as another user" ;;
@@ -1419,12 +1540,6 @@ check_shell() {
   case "$cmd" in
     *burn-it-all*) deny "only the user can arm BURN IT ALL, by typing it; a run never runs or changes it" ;;
   esac
-  # Wishes come only from the user, and recovery releases a run that has died: neither is a
-  # live run's to use.
-  case "$cmd" in
-    *burn-my-usage/scripts/wish.sh*) deny "only the user adds wishes; put a suggestion in ideas.md" ;;
-    *burn-my-usage/scripts/recover.sh*) deny "recover.sh is for the user, after a run has died; a live run ends with stop.sh" ;;
-  esac
   # The record that the usage limit stopped an until-limit run (until-limit.sh): removing it
   # would let the run carry on into the next window instead of wrapping up.
   case "$cmd" in
@@ -1501,7 +1616,8 @@ check_shell() {
     done <"$home/guard-deny.txt"
   fi
 
-  check_text "$cwd" "$cmd" 0
+  # >| is > that also overwrites; left alone, its | would read as a pipe.
+  check_text "$cwd" "${cmd//>|/>}" 0
 }
 
 # Splits shell text into simple commands, one per line, the way a shell would: separators
@@ -1748,6 +1864,7 @@ redirect_target() {
   [ -n "$REPLY" ] || return 0
   target=$REPLY
   reject_parent_write "$target"
+  [ "$windows" = 1 ] || deny_control "${target//\\/}"
   cost_gate
   protect_checkout "$target"
   outside_roots "$target" && deny "the redirect writes $t, outside the folders this run may change (roots.txt in the burn home)"
