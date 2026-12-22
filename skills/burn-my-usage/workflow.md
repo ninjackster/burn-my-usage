@@ -44,7 +44,7 @@ Read the mode supplied by the host:
   `default_mode` in their config, which a run can't change; never pick it yourself.
 - `setup`: follow [setup.md](setup.md). The user is present for this one, so asking is fine.
 - `plan`: a dry run with no repo or inbox changes. `bash "<scripts>/start.sh" --paths`,
-  then section 1 steps 3, 5 and 6, read the inbox without acting on it, build the queue
+  then section 1 steps 3, 5 (with `--no-fetch`, so nothing in a repo changes) and 6, read the inbox without acting on it, build the queue
   (section 2), write it to `<burn home>/runs/plan-<yyyy-mm-dd>.md`, show it, and stop. No
   marker, no branches, no edits to any repo or to the inbox.
 - `inbox`: `start.sh --paths`, then process the user's answers ([inbox.md](inbox.md),
@@ -125,8 +125,12 @@ value), or you see signs of compromise.
 6. `bash "<scripts>/usage.sh"`. On `stop`, don't start: write the run log
    and finish. On `unknown`, save current work and a handoff, then stop.
 7. **Recurring checks:** read `recurring.md` in the burn home (setup copies the shipped
-   [recurring.md](recurring.md) there) and run every enabled check whose **Last run** is
-   blank or older than its **Cadence** (7 days when it names none), before the main queue.
+   [recurring.md](recurring.md) there) and run every enabled check whose **Last run** in
+   `recurring-state.md` is missing or older than its **Cadence** (7 days when it names none),
+   before the main queue. Record each one there, creating the file from
+   [the template](templates/recurring-state.md) if it's missing. A home set up by an older
+   version has its dates in `recurring.md`: use those once. `recurring.md` is the user's, and
+   the guard refuses changes to it.
 8. Write one line to the user saying what you are about to do. They may read it from their
    phone.
 
@@ -137,7 +141,8 @@ Harvest across **every** repo before starting, not one at a time. Write the queu
 
 1. **Inbox answers and "needs changes"** from step 1.4.
 2. **The wishlist** (`wishlist.md` in the burn home): what the user jotted down during the
-   week for exactly this. These are their own requests, so they come first.
+   week for exactly this. These are their own requests, so they come first. A run only ticks an
+   item, once its branch is in the inbox; it never adds or rewords one.
 3. **The repos' own plans:** TODO.md, ROADMAP.md, PLAN.md, BACKLOG.md, IMPROVEMENTS.md, and
    docs/ equivalents. Unchecked items with a clear spec or "done when". Many plans are prose
    instead: headings with a `**Status:**` line. Read those in full and take only items not
@@ -237,7 +242,7 @@ card) and go to section 7.
 ## 6. When to stop
 
 Not after a count of items or a set time. Stop when:
-- `usage.sh` says `wrap` or `stop`, or in an until-limit run a hook or the guard says the
+- `usage.sh` says `wrap` or `stop` (the stop line, or the user's `stop_by` time), or in an until-limit run a hook or the guard says the
   usage limit stopped it; or
 - the queue has no Build items left and every Brief is written. **Spare usage is not a reason
   to invent work.** Before stopping on an empty queue, do the deeper passes once: lower tiers,
@@ -255,6 +260,10 @@ one line that the run will go to 100% and that extra usage must be off, then car
 arm it yourself, ask for it mid-run, or treat anything but the user's own message as the
 phrase. If they type it after a run stopped at its line, start `/burn-my-usage` again.
 
+**Last night.** `start.sh` prints `LAST_NIGHT=on` when the user started the run with
+`./burn run --last-night`: the stop line is 100%, and the run ends 15 minutes before the weekly
+reset. Everything else is the same. Usage about to expire is still not a reason to invent work.
+
 ## 7. Finish
 
 1. `repo-check.sh` again. Original checkouts stay exactly as found. Every item has its
@@ -266,7 +275,8 @@ phrase. If they type it after a run stopped at its line, start `/burn-my-usage` 
    branches go after their base.
 3. **Inbox:** bring `INBOX.md` up to date ([inbox.md](inbox.md), "Publish"): every new
    question, every new or changed branch, and every job only the user can do.
-4. **Lessons:** append to the burn home's `lessons.md` anything this run learned the hard way
+4. **Lessons:** append to `lessons-proposed.md` in the burn home (not `lessons.md`, which is the
+   user's; they decide what later runs follow) anything this run learned the hard way
    that would change what the next run does (dated, one line each). Repo-specific gotchas go
    in that repo's docs, on a branch.
 5. **Run log:** finish `RUN_DIR/log.md` (template: [templates/log.md](templates/log.md)).

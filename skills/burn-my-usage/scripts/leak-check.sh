@@ -4,10 +4,19 @@
 set -uo pipefail
 [ "$#" = 1 ] || { echo "usage: leak-check.sh <worktree>" >&2; exit 2; }
 repo=$1
-diff=$(git -C "$repo" diff --cached --no-ext-diff --no-textconv --no-color -U0 --) || exit 2
-printf '%s\n' "$diff" | LC_ALL=C awk '
+# Binary files can't be scanned, so they block the commit, except the types the user lists in
+# config.md (allow_binary: png, webp). A picture or PDF can still hold a location or a name.
+. "$(dirname "$0")/lib.sh"
+binary=$(config_value allow_binary "" | tr 'A-Z' 'a-z' | tr -d ' .')
+diff=$(git -C "$repo" -c core.quotePath=false diff --cached --no-ext-diff --no-textconv --no-color -U0 --) || exit 2
+printf '%s\n' "$diff" | LC_ALL=C awk -v binary=",$binary," '
   /^\+\+\+ b\// { path=substr($0,7); next }
   /^@@ / { n=$0; sub(/^.*\+/, "", n); sub(/[, ].*$/, "", n); line=n+0; next }
+  /^Binary files .* and b\/.* differ$/ {
+    path=$0; sub(/^Binary files .* and b\//, "", path); sub(/ differ$/, "", path)
+    ext=tolower(path)
+    if (ext ~ /\.[a-z0-9]+$/) { sub(/^.*\./, "", ext); if (index(binary, "," ext ",")) next }
+  }
   /^Binary files / { print path ": binary staged content needs manual review"; found=1; next }
   /^\+/ {
     s=substr($0,2); kind=""

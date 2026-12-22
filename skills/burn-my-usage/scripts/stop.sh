@@ -65,6 +65,8 @@ if [ "$live" = 1 ] || { [ -n "$orphans" ] && [ "$release_orphans" = 0 ]; }; then
   fi
   exit 2
 fi
+# Not a heredoc: bash 3.2 writes those to a temp file, which a sandbox can refuse, and the loop
+# would then be skipped with the records still there.
 while IFS= read -r owner; do
   [ -n "$owner" ] || continue
   if ! rm -f "$owner"; then
@@ -72,9 +74,7 @@ while IFS= read -r owner; do
     exit 1
   fi
   echo "RELEASED=$(basename "$owner") (any folder left behind is the user's to delete)"
-done <<EOF
-$orphans
-EOF
+done < <(printf '%s' "$orphans")
 stopped=0
 markers=$(marker_dir)
 backup=$(mktemp -d "$BMU_HOME/.stop-backup.XXXXXX") || {
@@ -112,7 +112,8 @@ for sid in $ids; do
     stopped=1
   fi
   # BURN IT ALL lasts for one run only, and so does a usage limit an until-limit run hit.
-  rm -f "$BMU_HOME/burn-it-all/$sid" "$BMU_HOME/limit-hit/$sid" "$BMU_HOME/limit-hit/$sid.told"
+  disarm "$sid"
+  rm -f "$BMU_HOME/limit-hit/$sid" "$BMU_HOME/limit-hit/$sid.told" 2>/dev/null
 done
 if ! rm -f "$BMU_HOME/run.lock/owner" || ! rmdir "$BMU_HOME/run.lock"; then
   cp "$backup/owner" "$BMU_HOME/run.lock/owner" || echo 'ERROR: owner restoration failed' >&2

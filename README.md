@@ -8,6 +8,45 @@ Run `/burn-my-usage` in Claude Code before you log off. It works through your re
 
 **Before you run it**, [check paid extra usage](#costs-are-your-responsibility). API users pay for every token.
 
+## This fork
+
+A fork of [FantasticSalad/burn-my-usage](https://github.com/FantasticSalad/burn-my-usage), set up
+to run on one person's machine beside other Claude Code work. Compared with 0.2.14:
+
+- **Nothing is installed.** `./burn` loads the plugin for one session, so its hooks never touch
+  your other sessions or scheduled tasks, and `~/.claude/settings.json` isn't edited.
+- **Shell commands are sandboxed.** They can write to the burn home and your repos' `.git`
+  folders, not to your checkouts, git hooks or home folder, and reach only the hosts you list.
+- **Connectors are off** under `./burn`, listed or not. In a normal install the guard refuses every connector tool you haven't listed by name. It
+  used to judge them by their names, and let through `create-pages` and `buy_domain`.
+- **A run can't rewrite its own instructions.** The wishlist, recurring checks and lessons are
+  yours. It ticks finished wishes and proposes lessons, which you keep or drop.
+- **`stop_by`** ends a run at a clock time, so it doesn't use up the 5-hour window before
+  whatever you've scheduled next.
+- **A dead run can be cleared** with `./burn recover`, which saves finished work and never deletes
+  the rest.
+
+```bash
+git clone https://github.com/ninjackster/burn-my-usage.git
+cd burn-my-usage
+./burn init ~/code/app ~/code/api   # repositories a run may work in
+./burn check                        # what's missing, if anything
+./burn wish "app: test the CSV export. Done when it covers commas."
+./burn plan                         # look first
+./burn run                          # then leave the window open
+./burn run --last-night             # in the last 24 hours of your week: use what's left
+./burn report                       # what it did; starts no session and uses no usage
+```
+
+`init` starts cautiously: a 70% stop line, no pushes, no ideas, three read-only checks. Change them
+in `~/.burn-my-usage/config.md`. The first launch asks you to trust the burn home folder; the
+status line, and so the usage figures, need that. Everything below still applies, and installing
+the plugin the usual way still works, without the sandbox and the per-session limits.
+
+`--last-night` raises the stop line to 100% for that run and stops 15 minutes before your week
+resets, so it doesn't start on the next one. It ignores `stop_by`, and it still stops when the work
+runs out. Turn extra usage off first.
+
 ## Ideas
 
 Say you’ve written a racing game. You asked for a fix to the lap timer. Once the queue is empty, Burn spots that you already save every lap. Why not race your fastest one?
@@ -105,7 +144,7 @@ These instructions cover Claude Code. [Codex support is experimental](#codex-pac
 ## Install
 
 ```text
-/plugin marketplace add FantasticSalad/burn-my-usage
+/plugin marketplace add ninjackster/burn-my-usage
 /plugin install burn-my-usage@burn-my-usage
 /burn-my-usage setup
 ```
@@ -227,8 +266,10 @@ Everything lives in `~/.burn-my-usage` (or `$BURN_MY_USAGE_HOME`):
 | `config.md` | you | roots, usage line, push policy, repo tiers, notes |
 | `wishlist.md` | you (by hand or "wishlist X") | things to do when there's usage to spare |
 | `INBOX.md` | both | cards from the run; your ticks and notes |
-| `recurring.md` | both | recurring checks you switch on or off; runs update their dates |
-| `lessons.md` | runs | what your runs learned |
+| `recurring.md` | you | recurring checks you switch on or off |
+| `recurring-state.md` | runs | when each check last ran, and what it found |
+| `lessons.md` | you | what later runs should remember |
+| `lessons-proposed.md` | runs | lessons waiting for you to keep or drop |
 | `ideas.md` | runs | ideas for later, never built without you |
 | `runs/<date>/` | runs | each run's queue and log |
 | `guard-deny.txt` | you | extra command patterns to refuse, such as your deploy script |
@@ -321,7 +362,7 @@ alone.
 
 Config lives at ~/.burn-my-usage/config.md, moved by BURN_MY_USAGE_HOME. Setup must confirm
 roots and write matching absolute roots.txt; there is no implicit repository permission.
-New defaults: stop_at 90 (strictly between 0 and 100), default_mode run, push_branches never,
+New defaults: stop_at 90 (strictly between 0 and 100), stop_by empty, allow_binary empty, default_mode run, push_branches never,
 max_open_branches 3, require_guard yes, ideas yes, issues off, burn_label burn-ok,
 trusted_issue_authors empty.
 High/low/skip lists and run notes start empty. Existing values are never overwritten.
@@ -330,7 +371,7 @@ the single effective push URL with gh and refuses public or unknown visibility. 
 push destinations are refused. File-tool writes and literal redirects use canonical paths;
 paths containing parent traversal are refused.
 
-recurring.md holds enabled checks, cadences and dates (dependencies, secrets, loose ends and CI
+recurring.md holds enabled checks and cadences, and recurring-state.md their dates (dependencies, secrets, loose ends and CI
 weekly; a security review of new commits and a docs check every 28 days; all on). A seventh check
 ships off: it reads your mail, through a connector you already have, for replies you owe or are
 waiting on, and compares it with files for matters you track. It can also update an online record
@@ -338,8 +379,8 @@ you name, if you allow that one document. Read SECURITY_DECISIONS.md before you 
 docs check
 measures what agents load at startup and every Markdown file against the budgets in
 docs/DOCS-BUDGET.md with scripts/docs-budget.sh, which is read-only.
-Optional guard-deny.txt adds command patterns; guard-allow-mcp.txt contains exact
-user-reviewed tool names, one per line, and `tool field=value` limits a tool to one value of a
+Optional guard-deny.txt adds command patterns; every connector tool is refused unless
+guard-allow-mcp.txt lists it: exact user-reviewed tool names, one per line, and `tool field=value` limits a tool to one value of a
 field it requires (one document's id, say; repeat the line for a second); guard-allow-ssh.txt lists ssh hosts, one per line exactly as typed
 after `ssh`, that a run may reach with session-only options (a remote shell on that host:
 list only hosts whose changes you accept going unreviewed). A run can't edit any of them. statusline-next preserves the previous status-line command.

@@ -1,7 +1,7 @@
 # Lessons
 
 What unattended runs have learned the hard way. Read it at the start of every run. Your own
-runs add theirs to `lessons.md` in the burn home, not here.
+runs propose theirs in `lessons-proposed.md` in the burn home, and you decide which to keep.
 
 ## Proving the work
 

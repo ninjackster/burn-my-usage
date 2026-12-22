@@ -35,6 +35,32 @@ if [ "$BMU_HOST" = codex ]; then
   BURN_MY_USAGE_HOME=$(native_path "$BMU_HOME") exec node "$(native_path "$(cd "$(dirname "$0")" && pwd)")/usage-codex.mjs" check "${1:-}" "${2:-}"
 fi
 
+# stop_by (config.md): past the time the run must stop, whatever is left; in the last 15 minutes
+# "go" becomes "wrap".
+closing=0
+limit="the stop_by time in config.md"
+week_ends=""
+for sid in $(lock_ids); do
+  last_night "$sid" && week_ends=$REPLY && break
+done
+if [ -n "$week_ends" ]; then
+  echo 'last_night=on'
+  limit="this last-night run's stop time, just before the weekly reset,"
+  REPLY=$((week_ends - LAST_NIGHT_MARGIN))
+else
+  run_deadline
+fi
+if [ -n "$REPLY" ]; then
+  left=$((REPLY - $(date +%s)))
+  echo "minutes_to_stop_by=$((left / 60))"
+  if [ "$left" -le 0 ]; then
+    echo 'verdict=stop'
+    echo "reason=$limit has passed. Save the item in hand as WIP and finish the run"
+    exit 0
+  fi
+  [ "$left" -gt 900 ] || closing=1
+fi
+
 # An until-limit run has no stop line and needs no usage data: Claude Code's own limit ends
 # it, and until-limit.sh records when. Then it's stop, so the run saves its work and finishes.
 if until_limit_run; then
@@ -42,6 +68,9 @@ if until_limit_run; then
   if limit_hit; then
     echo 'verdict=stop'
     echo "reason=Claude Code's usage limit stopped this run at $REPLY. Save the item in hand as WIP and finish the run"
+  elif [ "$closing" = 1 ]; then
+    echo 'verdict=wrap'
+    echo "reason=$limit is less than 15 minutes away. Finish the item in hand, then finish the run"
   else
     echo 'verdict=go'
     echo "reason=until-limit run: no stop line; it carries on until Claude Code's usage limit stops it"
@@ -63,7 +92,7 @@ fi
 wrap=5
 if [ -f "$BMU_HOME/run.lock/owner" ]; then
   for sid in $(sed -n '3,$p' "$BMU_HOME/run.lock/owner"); do
-    if valid_session "$sid" && [ -f "$BMU_HOME/burn-it-all/$sid" ]; then
+    if valid_session "$sid" && armed "$sid"; then
       stop_at=100
       wrap=1
       echo "burn_it_all=on"
@@ -136,8 +165,13 @@ if [ "$captured" -gt "$now" ] || [ $((now - captured)) -gt 3600 ]; then
   echo "reason=usage data is $age_min minutes old. The status line only updates in interactive sessions, so a claude -p run never refreshes it"
   exit 0
 fi
-if { [ -n "$five_reset" ] && [ "$five_reset" -le "$now" ]; } ||
-   { [ -n "$spend_reset" ] && [ "$spend_reset" -le "$now" ]; }; then
+# A 5-hour window that has reset since the sample limits nothing now, so the weekly figure, which
+# is under an hour old, decides alone. Ending the run here would end every run at its first reset.
+if [ -n "$five_reset" ] && [ "$five_reset" -le "$now" ]; then
+  echo 'five_hour_window=reset'
+  five=""
+fi
+if [ -n "$spend_reset" ] && [ "$spend_reset" -le "$now" ]; then
   echo 'verdict=unknown'
   echo 'reason=a usage window reset since the data was saved'
   exit 0
@@ -145,6 +179,12 @@ fi
 if [ -n "$week_reset" ] && [ "$week_reset" -le "$now" ]; then
   echo "verdict=unknown"
   echo "reason=the weekly window has reset since the data was saved; it refreshes on the next reply"
+  exit 0
+fi
+# The week reset earlier than expected: 100% of what is left now means a whole new week.
+if [ -n "$week_ends" ] && [ -n "$week_reset" ] && [ "$week_reset" -gt $((week_ends + 3600)) ]; then
+  echo 'verdict=stop'
+  echo 'reason=a new week has started, and a last-night run only uses the old one. Save the item in hand as WIP and finish the run'
   exit 0
 fi
 if [ "$used" = -1 ]; then
@@ -158,13 +198,16 @@ if [ -n "$five" ] && awk -v f="$five" 'BEGIN { exit !(f >= 100) }'; then
   exit 0
 fi
 
-awk -v u="$used" -v s="$stop_at" -v w="$wrap" -v h="$(awk -v a="${week_reset:-0}" -v n="$now" 'BEGIN { printf "%.1f", (a - n) / 3600 }')" 'BEGIN {
+awk -v u="$used" -v s="$stop_at" -v w="$wrap" -v c="$closing" -v l="$limit" -v h="$(awk -v a="${week_reset:-0}" -v n="$now" 'BEGIN { printf "%.1f", (a - n) / 3600 }')" 'BEGIN {
   if (u >= s) {
     print "verdict=stop"
     printf "reason=%.1f%% used, at or past the stop line of %s%%\n", u, s
   } else if (u >= s - w) {
     print "verdict=wrap"
     printf "reason=%.1f%% used, within %s points of the stop line of %s%%. Finish the item in hand, then finish the run\n", u, w, s
+  } else if (c == 1) {
+    print "verdict=wrap"
+    print "reason=" l " is less than 15 minutes away. Finish the item in hand, then finish the run"
   } else {
     print "verdict=go"
     if (h > 0) printf "reason=%.1f%% used, %.1f points to the stop line, weekly reset in %.1f hours\n", u, s - u, h

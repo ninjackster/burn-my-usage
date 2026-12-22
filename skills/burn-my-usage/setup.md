@@ -50,7 +50,7 @@ A different location needs `BURN_MY_USAGE_HOME` available to the host's scripts 
 guard. Follow the host binding, and show and obtain approval for any settings change.
 
 Create the folder, then copy in from `<skill>/templates/`: `config.md`,
-`INBOX.md`, `wishlist.md`, `lessons.md`, and `<skill>/recurring.md`. Don't
+`INBOX.md`, `wishlist.md`, `lessons.md`, `recurring-state.md`, and `<skill>/recurring.md`. Don't
 overwrite files that exist.
 
 ## 3. Repos
@@ -70,6 +70,10 @@ Say plainly that `skip:` is an instruction to the run, not an enforced boundary:
 still fetches and inspects every repository under a root, and the guard doesn't stop the run
 reading a skipped repo's files. If a repo must not be read, don't list its parent folder as a
 root: list each other repository's own path as a root instead, and leave that one out.
+
+Ask whether anything they schedule needs usage at a set time (a morning task, say). If so,
+offer `stop_by:`, a 24-hour time the run finishes by: the weekly stop line says nothing about the
+5-hour window.
 
 Write the folders to `roots:` in `config.md` and, one absolute path per line, to `roots.txt`
 in the burn home. The guard reads `roots.txt` and refuses edits outside those folders, the

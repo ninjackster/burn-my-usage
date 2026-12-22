@@ -18,7 +18,7 @@ const files = [
     'scripts/context-codex.mjs', 'scripts/hook-codex.mjs', 'scripts/hook-supervisor.ps1', 'scripts/guard-codex.mjs', 'scripts/guard.sh',
     'scripts/docs-budget.sh', 'scripts/leak-check.sh', 'scripts/lib.sh', 'scripts/repo-check.sh', 'scripts/start.sh', 'scripts/stop.sh',
     'scripts/usage-codex.mjs', 'scripts/codex-quota-transport.mjs', 'scripts/usage-tap.sh', 'scripts/usage-validate.awk', 'scripts/usage.sh', 'scripts/wish.sh', 'scripts/work-item.sh',
-    'templates/config.md', 'templates/INBOX.md', 'templates/lessons.md', 'templates/log.md', 'templates/wishlist.md']
+    'templates/config.md', 'templates/INBOX.md', 'templates/lessons.md', 'templates/log.md', 'templates/recurring-state.md', 'templates/wishlist.md']
     .map(f => `skills/burn-my-usage/${f}`)
 ].sort();
 const manifestName = 'SHA256SUMS.json';
