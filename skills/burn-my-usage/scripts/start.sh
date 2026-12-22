@@ -31,7 +31,7 @@ case "${1:-}" in
 esac
 
 report_files() {
-  for f in config.md INBOX.md wishlist.md recurring.md lessons.md roots.txt usage.json guard.log; do
+  for f in config.md INBOX.md wishlist.md recurring.md recurring-state.md lessons.md lessons-proposed.md roots.txt usage.json guard.log; do
     if [ -f "$BMU_HOME/$f" ]; then echo "HAS_${f%%.*}=yes"; else echo "HAS_${f%%.*}=no"; fi
   done
 }
@@ -82,14 +82,7 @@ fi
 # No usable roots.txt means the guard would refuse every repository edit (it fails closed),
 # so the run could do nothing. Usually a hand-copied template or a sync conflict: refuse.
 has_root=0
-if [ -f "$BMU_HOME/roots.txt" ]; then
-  while IFS= read -r r || [ -n "$r" ]; do
-    r=${r%%#*}
-    r=${r%$'\r'}
-    r=${r#"${r%%[![:space:]]*}"}
-    case "$r" in /* | [A-Za-z]:[\\/]* | "~"/*) has_root=1 ;; esac
-  done <"$BMU_HOME/roots.txt"
-fi
+[ -z "$(read_roots)" ] || has_root=1
 if [ "$has_root" = 0 ]; then
   echo "BURN_HOME=$(native_path "$BMU_HOME")"
   report_files
@@ -117,6 +110,19 @@ if [ "$until_limit" = 0 ] && [ "$checked" = 0 ]; then
       ;;
     *) mode_note="DEFAULT_MODE_IGNORED: default_mode in config.md is '$default_mode', not run or until-limit; this is a run with usage checks." ;;
   esac
+fi
+
+# stop_by: a clock time the run finishes by, so it leaves the 5-hour window for whatever the
+# user has scheduled after it. A value that isn't a time starts nothing: the user believes a
+# limit is set.
+stop_by=$(config_value stop_by "")
+deadline=""
+if [ -n "$stop_by" ]; then
+  if ! next_clock_time "$stop_by"; then
+    echo "ERROR: stop_by in config.md is '$stop_by'; it needs a 24-hour time such as 02:30. Nothing was started." >&2
+    exit 2
+  fi
+  deadline=$REPLY
 fi
 
 primary=${ids%%
@@ -180,6 +186,7 @@ for sid in $ids; do
   rm -f "$BMU_HOME/limit-hit/$sid" "$BMU_HOME/limit-hit/$sid.told"
   printf 'started %s\nrun %s\n' "$(local_time)" "$stamp" >"$markers/$sid"
   [ "$until_limit" = 0 ] || echo 'mode until-limit' >>"$markers/$sid"
+  [ -z "$deadline" ] || echo "deadline $deadline" >>"$markers/$sid"
 done
 claimed=0
 # BURN IT ALL typed in this session before the run started counts if it was within the hour;
@@ -214,5 +221,6 @@ if [ "$until_limit" = 1 ]; then
   echo "Usage): with it on, the limit never stops the run and the work past it is billed."
   [ "$from_config" = 0 ] || echo "  (default_mode in config.md; /burn-my-usage run starts a run with usage checks instead)"
 fi
+[ -z "$deadline" ] || echo "STOP_BY=$stop_by: the run wraps up in the last 15 minutes and stops at that time."
 [ -z "$mode_note" ] || echo "$mode_note"
 echo "NEXT: run  echo burn-guard-selftest  . A denial that says 'self-test OK' means the guard is on."

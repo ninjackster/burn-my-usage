@@ -1,0 +1,259 @@
+#!/usr/bin/env bash
+# Runs Burn My Usage from this checkout for one session, without installing the plugin.
+#
+#   ./burn init <repo>...     make the burn home for these repositories (changes no settings)
+#   ./burn check              say whether a run is ready to start; change nothing
+#   ./burn plan               show what a run would do
+#   ./burn run                start a run, then leave it open
+#   ./burn inbox | status     process your answers, or see where things stand
+#   ./burn wish "<repo>: <what>. Done when <check>."
+#   ./burn lessons            approve or drop what runs want to remember
+#   ./burn recover [--release]  after a run died: see what it left, then free the lock
+#   ./burn settings           print the settings a session gets
+#
+# Installed the usual way, the plugin's guard is a hook on every tool call of every Claude Code
+# session, and blocks the call if it fails. Started from here, the plugin, its hooks, its status
+# line, the sandbox and the connector block apply to this session only. Nothing in ~/.claude is
+# written. Needs Claude Code 2.1.341+, git and the system bash; the sandbox needs macOS, Linux
+# or WSL2.
+set -u
+self=${BASH_SOURCE[0]}
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case "$link" in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+plugin=$(cd "$(dirname "$self")" && pwd -P)
+skill="$plugin/skills/burn-my-usage"
+scripts="$skill/scripts"
+export BURN_MY_USAGE_HOME="${BURN_MY_USAGE_HOME:-$HOME/.burn-my-usage}"
+unset BMU_HOST
+. "$scripts/lib.sh"
+
+die() { printf 'burn: %s\n' "$1" >&2; exit "${2:-1}"; }
+
+json() { # a string -> a quoted JSON string
+  local s=$1
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\t'/\\t}
+  printf '"%s"' "$s"
+}
+json_list() { # one item per line on stdin -> a JSON array
+  local item sep=""
+  printf '['
+  while IFS= read -r item; do
+    [ -n "$item" ] || continue
+    printf '%s' "$sep"
+    json "$item"
+    sep=', '
+  done
+  printf ']'
+}
+words() { printf '%s\n' "$1" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+
+# Every repository under roots.txt, as deep as repo-check.sh looks.
+repos() {
+  local root
+  read_roots | while IFS= read -r root; do
+    [ -d "$root" ] || continue
+    if [ -e "$root/.git" ]; then
+      printf '%s\n' "$root"
+    else
+      find "$root" -mindepth 2 -maxdepth 3 -name .git -not -path '*/node_modules/*' \
+        -not -path '*/vendor/*' -not -path '*/.*/.git' 2>/dev/null | sed 's|/\.git$||' | sort
+    fi
+  done
+}
+
+synced() { # is the path in a folder a cloud client syncs?
+  case "$1/" in
+    */"Mobile Documents"/* | */CloudStorage/* | */Dropbox/* | */OneDrive*/* | */"Google Drive"/*) return 0 ;;
+  esac
+  return 1
+}
+
+# Files that steer a run. The guard refuses its file tools; this stops programs it starts too.
+controls() {
+  local f
+  for f in config.md roots.txt guard-deny.txt guard-allow-mcp.txt guard-allow-ssh.txt recurring.md \
+    lessons.md wishlist.md statusline-next launch-settings.json usage.json bin; do
+    printf '%s\n' "$BMU_HOME/$f"
+  done
+}
+
+settings() {
+  local r git deny='mcp__*' hosts
+  [ "$(config_value web_fetch no)" = yes ] || deny="$deny"$'\n'WebFetch
+  hosts=$(words "$(config_value allowed_hosts 'github.com, registry.npmjs.org, pypi.org, files.pythonhosted.org')")
+  # A worktree's commits land in its repository's .git folder. That is all a command may write
+  # there: the checkout itself stays read-only.
+  git=$(repos | while IFS= read -r r; do (cd "$r" && cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P); done)
+  cat <<EOF
+{
+  "statusLine": { "type": "command", "command": $(json "bash \"$scripts/usage-tap.sh\"") },
+  "disableClaudeAiConnectors": true,
+  "permissions": {
+    "allow": $(repos | sed 's|.*|Read(/&/**)|' | json_list),
+    "deny": $(printf '%s\n' "$deny" | json_list)
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": {
+      "allowWrite": $(printf '%s\n' "$git" | json_list),
+      "denyWrite": $({ controls; printf '%s\n' "$git" | sed '/./s|$|/hooks|'; } | json_list)
+    },
+    "network": {
+      "strictAllowlist": true,
+      "allowedDomains": $(printf '%s\n' "$hosts" | json_list)
+    }
+  }
+}
+EOF
+}
+
+init() {
+  [ $# -gt 0 ] || die "name at least one repository: burn init ~/code/app"
+  local r top list="" f names
+  [ ! -e "$BMU_HOME/config.md" ] || die "$BMU_HOME already has a config.md. Edit it and roots.txt there; nothing was changed."
+  for r in "$@"; do
+    top=$(git -C "$r" rev-parse --show-toplevel 2>/dev/null) || die "$r is not a git repository"
+    top=$(cd "$top" && pwd -P)
+    synced "$top" && die "$top is in a synced folder, which can damage git's files mid-run. Clone it somewhere local first."
+    list="$list$top"$'\n'
+  done
+  synced "$BMU_HOME" && die "$BMU_HOME is in a synced folder. Choose a local one."
+  names=$(printf '%s' "$list" | sed 's|.*/||' | sort | uniq -d)
+  [ -z "$names" ] || die "two repositories share a folder name ($names); approvals go by name, so list one"
+  mkdir -p "$BMU_HOME" || die "cannot create $BMU_HOME"
+  for f in INBOX.md wishlist.md lessons.md recurring-state.md; do
+    [ -e "$BMU_HOME/$f" ] || cp "$skill/templates/$f" "$BMU_HOME/$f" || die "cannot write $BMU_HOME/$f"
+  done
+  # Start with the checks that are cheap and only read: dependencies, secrets, loose ends.
+  [ -e "$BMU_HOME/recurring.md" ] || awk '
+    /^## [0-9]+\./ { n = $2 + 0 }
+    /^\*\*Status:\*\* on/ && n > 3 { sub(/\*\*Status:\*\* on/, "**Status:** off") }
+    { print }' "$skill/recurring.md" >"$BMU_HOME/recurring.md"
+  printf '%s' "$list" >"$BMU_HOME/roots.txt"
+  # config.md last: it is what says setup has finished.
+  awk -v roots="$(printf '%s' "$list" | tr '\n' ',' | sed 's/,$//; s/,/, /g')" '
+    /^- roots:/ { print "- roots: " roots; next }
+    /^- stop_at:/ { sub(/90/, "70") }
+    /^- ideas: yes/ { sub(/yes/, "no ") }
+    { print }' "$skill/templates/config.md" >"$BMU_HOME/config.md"
+  echo "Made $BMU_HOME for:"
+  printf '%s' "$list" | sed 's/^/  /'
+  echo "Next: read config.md there, add a few wishes (burn wish), then: burn check"
+}
+
+check() {
+  local bad=0 v r dirty n=0 names roots
+  ok() { printf 'ok    %s\n' "$1"; }
+  warn() { printf 'note  %s\n' "$1"; }
+  no() { printf 'FIX   %s\n' "$1"; bad=1; }
+
+  if ! command -v claude >/dev/null 2>&1; then
+    no "claude isn't on your PATH"
+  else
+    v=$(claude --version 2>/dev/null | sed 's/ .*//')
+    if printf '%s\n' "$v" | awk -F. '{ exit !($1 > 2 || ($1 == 2 && ($2 > 1 || ($2 == 1 && $3 >= 341)))) }'; then
+      ok "Claude Code $v"
+    else
+      no "Claude Code ${v:-of an unknown version}: 2.1.341 or later is needed"
+    fi
+  fi
+  if command -v claude >/dev/null 2>&1 && ! claude auth status >/dev/null 2>&1; then
+    no "Claude Code isn't signed in here (the desktop app's sign-in is separate): run claude auth login"
+  fi
+  if [ ! -f "$BMU_HOME/config.md" ]; then
+    no "no burn home at $BMU_HOME: run burn init <repo>..."
+    return 1
+  fi
+  synced "$BMU_HOME" && no "the burn home is in a synced folder: $BMU_HOME"
+
+  roots=$(read_roots)
+  [ -n "$roots" ] || no "roots.txt has no absolute folder in it"
+  while IFS= read -r r; do
+    [ -z "$r" ] || [ -d "$r" ] || no "roots.txt names a folder that doesn't exist: $r"
+  done <<<"$roots"
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    n=$((n + 1))
+    if synced "$r"; then no "$r is in a synced folder"; continue; fi
+    dirty=$(git -C "$r" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
+    if [ "$dirty" = 0 ]; then ok "$r"; else warn "$r has $dirty uncommitted files; a run leaves them alone and builds from the last commit"; fi
+  done < <(repos)
+  [ "$n" -gt 0 ] || no "no git repository found under roots.txt"
+  names=$(repos | sed 's|.*/||' | sort | uniq -d)
+  [ -z "$names" ] || no "more than one repository is named: $names"
+
+  v=$(config_value stop_by "")
+  if [ -z "$v" ]; then warn "no stop_by time: a run can use up the 5-hour window before your scheduled tasks"
+  elif next_clock_time "$v"; then ok "stops by $v"
+  else no "stop_by is '$v', not a 24-hour time such as 02:30"; fi
+  ok "stops at $(config_value stop_at 90)% of the week"
+  [ "$(config_value push_branches never)" = never ] && ok "never pushes" || warn "push_branches is $(config_value push_branches never)"
+
+  [ ! -d "$BMU_HOME/run.lock" ] || no "a run holds the lock. If its session is closed: burn recover"
+  [ ! -s "$BMU_HOME/statusline-next" ] || warn "statusline-next runs a command on every status line refresh; delete it if it isn't yours"
+  [ ! -s "$BMU_HOME/lessons-proposed.md" ] || warn "runs have lessons waiting for you: burn lessons"
+  if [ -e "$plugin/.git" ] && [ -n "$(git -C "$plugin" status --porcelain 2>/dev/null)" ]; then
+    warn "this copy of the plugin has uncommitted changes"
+  fi
+  echo "Can't be checked here: extra usage must be off (claude.ai Settings > Usage)."
+  return $bad
+}
+
+lessons() {
+  local f="$BMU_HOME/lessons-proposed.md" answer
+  if [ ! -s "$f" ]; then echo "No lessons are waiting."; return 0; fi
+  [ ! -d "$BMU_HOME/run.lock" ] || die "a run is active; try again when it has finished"
+  echo "Later runs will follow these if you keep them:"
+  echo
+  cat "$f"
+  echo
+  printf 'Keep all of them (k), drop all of them (d), or decide later (Enter)? '
+  IFS= read -r answer || answer=""
+  case "$answer" in
+    k | K) { echo; cat "$f"; } >>"$BMU_HOME/lessons.md" && rm -f "$f" && echo "Kept, in lessons.md." ;;
+    d | D) rm -f "$f" && echo "Dropped." ;;
+    *) echo "Left as they are. To keep only some, edit $f first." ;;
+  esac
+}
+
+launch() { # mode
+  local prompt mode=$1 file="$BMU_HOME/launch-settings.json" note model args
+  check || die "fix the lines marked FIX first"
+  settings >"$file.new" && mv -f "$file.new" "$file" || die "cannot write $file"
+  case "$mode" in
+    run) prompt="/goal Run /burn-my-usage:burn-my-usage run to the end. Done when its final report is written and stop.sh has printed STOPPED." ;;
+    *) prompt="/burn-my-usage:burn-my-usage $mode" ;;
+  esac
+  note="This session was started by the burn launcher, for Burn My Usage only. The user's general instructions about other work don't apply to it: save nothing to notes, wikis, memory or the clipboard, send nothing, and open no pull requests. Connectors are off and shell commands are sandboxed. A refusal by either is final: note it and move on."
+  # The folder it starts in is the one folder commands may write to, so it is the burn home.
+  cd "$BMU_HOME" || die "cannot enter $BMU_HOME"
+  # Package managers keep caches in the home folder, which the sandbox makes read-only.
+  export npm_config_cache="$BMU_HOME/cache/npm" PIP_CACHE_DIR="$BMU_HOME/cache/pip" UV_CACHE_DIR="$BMU_HOME/cache/uv"
+  export GIT_TERMINAL_PROMPT=0
+  args=(--plugin-dir "$plugin" --settings "$file" --strict-mcp-config --mcp-config '{"mcpServers":{}}'
+    --permission-mode auto --append-system-prompt "$note" --name "burn $mode")
+  [ "$(config_value user_settings no)" = yes ] || args+=(--setting-sources project)
+  model=$(config_value model "")
+  [ -z "$model" ] || args+=(--model "$model")
+  if command -v caffeinate >/dev/null 2>&1; then exec caffeinate -i claude "${args[@]}" "$prompt"; fi
+  exec claude "${args[@]}" "$prompt"
+}
+
+cmd=${1:-}
+[ $# -eq 0 ] || shift
+case "$cmd" in
+  init) init "$@" ;;
+  check) check ;;
+  plan | run | inbox | status) launch "$cmd" ;;
+  wish) bash "$scripts/wish.sh" "$*" ;;
+  lessons) lessons ;;
+  recover) bash "$scripts/recover.sh" "$@" ;;
+  settings) settings ;;
+  *) sed -n '4,14p' "$self" | sed 's/^# \{0,1\}//'; [ "$cmd" = help ] || exit 2 ;;
+esac

@@ -65,6 +65,8 @@ if [ "$live" = 1 ] || { [ -n "$orphans" ] && [ "$release_orphans" = 0 ]; }; then
   fi
   exit 2
 fi
+# Not a heredoc: bash 3.2 writes those to a temp file, which a sandbox can refuse, and the loop
+# would then be skipped with the records still there.
 while IFS= read -r owner; do
   [ -n "$owner" ] || continue
   if ! rm -f "$owner"; then
@@ -72,9 +74,7 @@ while IFS= read -r owner; do
     exit 1
   fi
   echo "RELEASED=$(basename "$owner") (any folder left behind is the user's to delete)"
-done <<EOF
-$orphans
-EOF
+done < <(printf '%s' "$orphans")
 stopped=0
 markers=$(marker_dir)
 backup=$(mktemp -d "$BMU_HOME/.stop-backup.XXXXXX") || {

@@ -166,7 +166,7 @@ protected_path() {
     */.gitlab-ci.yml/* | */azure-pipelines.yml/* | */jenkinsfile/* | */bitbucket-pipelines.yml/*) return 0 ;;
   esac
   case "$p" in
-    "$home_n"/config.md | "$home_n"/guard-deny.txt | "$home_n"/guard-allow-mcp.txt | "$home_n"/guard-allow-ssh.txt | "$home_n"/roots.txt | "$home_n"/bin | "$home_n"/bin/* | "$home_n"/active | "$home_n"/active/* | "$home_n"/owned | "$home_n"/owned/* | "$home_n"/run.lock | "$home_n"/run.lock/* | "$home_n"/usage | "$home_n"/usage/* | "$home_n"/usage.json | "$home_n"/guard.log | "$home_n"/burn-it-all | "$home_n"/burn-it-all/* | "$home_n"/limit-hit | "$home_n"/limit-hit/* | "$home_n"/page-answers | "$home_n"/page-answers/*) return 0 ;;
+    "$home_n"/config.md | "$home_n"/guard-deny.txt | "$home_n"/guard-allow-mcp.txt | "$home_n"/guard-allow-ssh.txt | "$home_n"/roots.txt | "$home_n"/statusline-next | "$home_n"/launch-settings.json | "$home_n"/recurring.md | "$home_n"/lessons.md | "$home_n"/wishlist.md | "$home_n"/bin | "$home_n"/bin/* | "$home_n"/active | "$home_n"/active/* | "$home_n"/owned | "$home_n"/owned/* | "$home_n"/run.lock | "$home_n"/run.lock/* | "$home_n"/usage | "$home_n"/usage/* | "$home_n"/usage.json | "$home_n"/guard.log | "$home_n"/burn-it-all | "$home_n"/burn-it-all/* | "$home_n"/limit-hit | "$home_n"/limit-hit/* | "$home_n"/page-answers | "$home_n"/page-answers/*) return 0 ;;
   esac
   return 1
 }
@@ -249,6 +249,19 @@ outside_roots() {
   return 0
 }
 
+# The wishlist, recurring.md and lessons.md direct later runs, so a run that was misled could
+# queue work, switch a check on or teach the next run a bad habit. All three are the user's
+# (protected_path). The one change a run may make is ticking a wish it has built, with Edit:
+# apart from the ticks, the text before and after must be the same.
+check_wishlist_edit() {
+  local before after
+  [ "$tool" = Edit ] || deny "wishlist.md is the user's list. A run only ticks an item it has built, with the Edit tool; suggestions go in ideas.md"
+  before=$(json_all old_string | sed 's/^"old_string"[[:space:]]*:[[:space:]]*//; s/\[[xX]\]/[ ]/g')
+  after=$(json_all new_string | sed 's/^"new_string"[[:space:]]*:[[:space:]]*//; s/\[[xX]\]/[ ]/g')
+  [ -n "$before" ] && [ "$before" = "$after" ] ||
+    deny "this edit changes more than the ticks in wishlist.md. Only the user adds or rewords a wish; suggestions go in ideas.md"
+}
+
 count_ticks() { grep -oE '\[[xX]\]' | wc -l | tr -d ' '; }
 
 # Every value for a key, still escaped (for MultiEdit, which has many old/new strings).
@@ -297,6 +310,8 @@ check_file_tool() {
   else
     cost_gate
   fi
+  norm "$p"
+  case "$REPLY" in "$home_n"/wishlist.md) check_wishlist_edit; return 0 ;; esac
   if protected_path "$p" || { [ -n "$lp" ] && protected_path "$lp"; }; then
     deny "$p is agent, CI or git configuration, or one of the run's own controls. Changing it changes what runs with the user's credentials, so it needs the user: write it up as a question in the inbox"
   fi
@@ -1261,17 +1276,26 @@ check_segment() {
   largs=" $* "
   # Direct filesystem mutators must not change run controls. Resolve each argument against
   # the command's working directory, so an unrelated project's config.md remains usable.
-  case "$w" in
-    cp | mv | rm | rmdir | del | erase | unlink | truncate | touch | install | chmod | tee | set-content | add-content | out-file | clear-content | remove-item | move-item | copy-item | rename-item | new-item)
+  # sed only when it edits in place; dd names its target in of=.
+  a=$w
+  if [ "$w" = sed ]; then
+    a=
+    for target in "$@"; do
+      unquote "$target"
+      case "$REPLY" in --in-place* | -i* | -[a-z]*i*) a=sed ;; esac
+    done
+  fi
+  case "$a" in
+    sed | dd | ln | cp | mv | rm | rmdir | del | erase | unlink | truncate | touch | install | chmod | tee | set-content | add-content | out-file | clear-content | remove-item | move-item | copy-item | rename-item | new-item)
       for a in "$@"; do
         unquote "$a"
-        case "$REPLY" in -*) continue ;; esac
+        case "$REPLY" in -*) continue ;; of=*) [ "$w" = dd ] && REPLY=${REPLY#of=} ;; esac
         resolve_path "$REPLY" "$dir"
         target=$REPLY
         [ -n "$target" ] || continue
         norm "$target"
         target=$REPLY
-        reject_parent_write "$target"
+        [ "$w" = sed ] || [ "$w" = dd ] || reject_parent_write "$target"
         case "$target" in "$home_n"/*) protected_path "$target" && deny "the command changes a run control; use the run scripts to manage it" ;; esac
       done
       ;;
@@ -1394,6 +1418,12 @@ check_shell() {
   # The run can't run that hook itself with a made-up message, or touch its folder at all.
   case "$cmd" in
     *burn-it-all*) deny "only the user can arm BURN IT ALL, by typing it; a run never runs or changes it" ;;
+  esac
+  # Wishes come only from the user, and recovery releases a run that has died: neither is a
+  # live run's to use.
+  case "$cmd" in
+    *burn-my-usage/scripts/wish.sh*) deny "only the user adds wishes; put a suggestion in ideas.md" ;;
+    *burn-my-usage/scripts/recover.sh*) deny "recover.sh is for the user, after a run has died; a live run ends with stop.sh" ;;
   esac
   # The record that the usage limit stopped an until-limit run (until-limit.sh): removing it
   # would let the run carry on into the next window instead of wrapping up.
@@ -1972,8 +2002,10 @@ case "$tool" in
   mcp__*)
     mcp_allowed && exit 0
     [ "$scoped" = 1 ] && deny "guard-allow-mcp.txt allows $tool for named values only, and this call isn't one of them"
-    re='(^|_)(send|create|update|delete|remove|merge|push|post|write|publish|trash|archive|label|share|comment|reply|forward|upload|move|rename|edit|insert|set|add|modify|execute|run|invoke|transfer|pay|book|draft|apply|approve|close|cancel|spam|unspam|untrash|unlabel|unarchive|mark|unmark|copy|request_access|respond|batch|replace|declare|pin|unpin|watch|unwatch)(_|$)'
-    [[ ${tool##*__} =~ $re ]] && deny "$tool looks like it changes something outside this machine. Allow it by name in guard-allow-mcp.txt if it is safe"
+    # Every other connector tool is refused, reads included. Judging a tool by the verbs in its
+    # name let through hyphenated names (create-pages) and verbs nobody had listed (buy, promote,
+    # rollback, pause), and a read can bring in private data or text that carries instructions.
+    deny "$tool is a connector tool, and a burn run uses none unless the user lists it by name in guard-allow-mcp.txt"
     ;;
 esac
 exit 0

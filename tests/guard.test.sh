@@ -817,8 +817,7 @@ check allow "artifacts: the underscore spelling reads the page" "$(tool_json mcp
 check deny "artifacts: the underscore spelling reads another artifact" "$(tool_json mcp__claude_artifacts__read_artifact '{"slug":"99999999-1111-4222-8333-444444444444"}')"
 j='{"slug":"PID","ops":[{"op":"set","path":"items/d1","data":{}}]}'
 check allow "artifacts: the underscore spelling writes an item" "$(tool_json mcp__claude_artifacts__db_write "${j//PID/$pid}")"
-# A connector under another name falls to the verb check, which now knows replace, declare,
-# pin and watch.
+# A connector under another name is refused like any the user hasn't listed.
 check deny "MCP str_replace under another server" "$(tool_json mcp__pages__db_str_replace '{}')"
 check deny "MCP declare under another server" "$(tool_json mcp__pages__declare_capabilities '{}')"
 check deny "MCP pin under another server" "$(tool_json mcp__claude_ai_Artifacts__pin_artifact '{}')"
@@ -829,12 +828,18 @@ check deny "artifacts: config.md can't be edited to name another page" "$(tool_j
 printf 'push_branches: all\n' >"$home/config.md"
 check deny "MCP send" "$(tool_json mcp__claude_ai_Gmail__send_message '{}')"
 check deny "MCP create draft" "$(tool_json mcp__claude_ai_Gmail__create_draft '{}')"
-check allow "MCP search" "$(tool_json mcp__claude_ai_Gmail__search_threads '{}')"
-check allow "MCP read" "$(tool_json mcp__claude_ai_Google_Drive__read_file_content '{}')"
-# Recurring check 7 reads mail: what it needs is allowed, and what would change or hide mail isn't.
-# Taking the inbox label off a message archives it, so unlabel is a write too.
+check deny "MCP search, not listed" "$(tool_json mcp__claude_ai_Gmail__search_threads '{}')"
+check deny "MCP read, not listed" "$(tool_json mcp__claude_ai_Google_Drive__read_file_content '{}')"
+# Names the old verb list missed: hyphens, and verbs it didn't have.
+for t in Notion__create-pages Notion__update-page Notion__delete-pages Vercel__buy_domain \
+  Vercel__request_promote Vercel__request_rollback Vercel__pause_project Vercel__put_config state__sync; do
+  check deny "MCP unlisted write: $t" "$(tool_json "mcp__$t" '{}')"
+done
+# Recurring check 7 reads mail: the user lists the tools it needs, and nothing else opens.
 for t in get_thread get_message list_drafts list_labels; do
-  check allow "MCP mail read: $t" "$(tool_json "mcp__claude_ai_Gmail__$t" '{}')"
+  check deny "MCP mail read, not listed: $t" "$(tool_json "mcp__claude_ai_Gmail__$t" '{}')"
+  printf 'mcp__claude_ai_Gmail__%s\n' "$t" >>"$home/guard-allow-mcp.txt"
+  check allow "MCP mail read, listed: $t" "$(tool_json "mcp__claude_ai_Gmail__$t" '{}')"
 done
 for t in update_draft forward reply label_message label_thread unlabel_message unlabel_thread \
   update_message_labels apply_sensitive_thread_label trash_thread untrash_thread mark_message_spam \
@@ -843,7 +848,7 @@ for t in update_draft forward reply label_message label_thread unlabel_message u
 done
 check deny "MCP file copy" "$(tool_json mcp__claude_ai_Google_Drive__copy_file '{}')"
 check deny "MCP access request" "$(tool_json mcp__claude_ai_Google_Drive__request_access '{}')"
-check allow "MCP pull request read" "$(tool_json mcp__github__pull_request_read '{}')"
+check deny "MCP pull request read, not listed" "$(tool_json mcp__github__pull_request_read '{}')"
 printf 'mcp__tracker__create_note\n' >"$home/guard-allow-mcp.txt"
 check allow "MCP allowed by name" "$(tool_json mcp__tracker__create_note '{}')"
 # An entry can allow a tool for one value of one field, so a run can update the document the

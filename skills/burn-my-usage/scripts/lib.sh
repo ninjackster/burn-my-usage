@@ -40,6 +40,40 @@ config_value() {
   printf '%s\n' "${v:-${2:-}}"
 }
 
+# The folders in roots.txt, one per line: comments, surrounding spaces, a trailing slash and a
+# leading ~ handled the way guard.sh reads them. Every script reads the file through this, so a
+# line one of them accepts can't be refused by another halfway through a run.
+read_roots() {
+  local r
+  [ -f "$BMU_HOME/roots.txt" ] || return 0
+  while IFS= read -r r || [ -n "$r" ]; do
+    r=${r%%#*}
+    r=${r%$'\r'}
+    r=${r#"${r%%[![:space:]]*}"}
+    r=${r%"${r##*[![:space:]]}"}
+    case "$r" in "~"/*) r="$HOME/${r#\~/}" ;; esac
+    case "$r" in
+      / | [A-Za-z]:[\\/]) ;;
+      */) r=${r%/} ;;
+    esac
+    case "$r" in /* | [A-Za-z]:[\\/]*) printf '%s\n' "$r" ;; esac
+  done <"$BMU_HOME/roots.txt"
+}
+
+# REPLY = the epoch second for the next HH:MM (24-hour, local) after now, or "" when the value
+# isn't a time. Plain arithmetic, because BSD and GNU date parse times differently.
+next_clock_time() {
+  local now at
+  REPLY=""
+  [[ $1 =~ ^([01]?[0-9]|2[0-3]):([0-5][0-9])$ ]] || return 1
+  at=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 ))
+  now=$(date '+%s %H %M %S')
+  set -- $now
+  at=$(( at - (10#$2 * 3600 + 10#$3 * 60 + 10#$4) ))
+  [ "$at" -gt 0 ] || at=$((at + 86400))
+  REPLY=$(($1 + at))
+}
+
 valid_session() {
   case "$1" in
     "" | *[!A-Za-z0-9_-]*) return 1 ;;
@@ -78,6 +112,18 @@ until_limit_run() {
     grep -qx 'mode until-limit' "$BMU_HOME/active/$sid" 2>/dev/null && return 0
   done
   return 1
+}
+# REPLY = the "deadline" epoch of the run holding the lock (stop_by in config.md), or "".
+run_deadline() {
+  local sid
+  REPLY=""
+  [ "$BMU_HOST" = claude-code ] || return 0
+  for sid in $(lock_ids); do
+    valid_session "$sid" || continue
+    REPLY=$(sed -n 's/^deadline \([0-9][0-9]*\)$/\1/p' "$BMU_HOME/active/$sid" 2>/dev/null | head -n 1)
+    [ -z "$REPLY" ] || return 0
+  done
+  return 0
 }
 limit_hit() {
   local sid

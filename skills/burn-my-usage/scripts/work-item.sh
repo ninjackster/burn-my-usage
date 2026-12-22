@@ -45,8 +45,7 @@ case "$repo" in
     if [ ! -d "$repo" ]; then
       found=""
       count=0
-      while IFS= read -r root || [ -n "$root" ]; do
-        root=${root%$'\r'}
+      while IFS= read -r root; do
         [ -d "$root" ] || continue
         for candidate in "$root" "$root/$repo" "$root"/*/"$repo"; do
           [ "$(basename "$candidate")" = "$repo" ] || continue
@@ -55,7 +54,7 @@ case "$repo" in
 "
           count=$((count + 1))
         done
-      done <"$BMU_HOME/roots.txt" 2>/dev/null
+      done < <(read_roots)
       if [ "$count" = 0 ]; then
         echo "no repository named $repo under the folders in roots.txt; pass the repository's path" >&2
         exit 2
@@ -89,19 +88,19 @@ if [ "$mode" = proof ] || [ "$mode" = discard ]; then
     git -C "$wt" reset -q --hard
     git -C "$wt" clean -qfd
     git -C "$top" worktree remove "$wt" || { echo "LEFTOVER=$(native_path "$wt")"; echo "proof worktree folder could not be removed; delete it by hand" >&2; }
-    git -C "$top" branch -q -D "$branch"
+    # Not "git branch -D", which also edits .git/config; a sandboxed run can't write that.
+    git -C "$top" update-ref -d "refs/heads/$branch"
     rm -f "$owner"
     echo "DISCARDED=$branch"
     exit 0
   fi
   [ ! -f "$owner" ] || { IFS= read -r wt <"$owner"; echo "WORKTREE=$(native_path "$wt")"; exit 0; }
   permitted=0
-  while IFS= read -r root || [ -n "$root" ]; do
-    root=${root%$'\r'}
+  while IFS= read -r root; do
     [ -d "$root" ] || continue
     root=$(native_path "$(cd "$root" && pwd -P)")
     case "$top/" in "$root/"*) permitted=1 ;; esac
-  done <"$BMU_HOME/roots.txt"
+  done < <(read_roots)
   [ "$permitted" = 1 ] || { echo "repository is outside configured roots" >&2; exit 2; }
   base=$resume_branch
   if [ -n "$base" ]; then
@@ -128,12 +127,11 @@ fi
 if [ "$mode" = start ] || [ "$mode" = resume ]; then
   [ -f "$BMU_HOME/roots.txt" ] || { echo "setup must write roots.txt first" >&2; exit 2; }
   permitted=0
-  while IFS= read -r root || [ -n "$root" ]; do
-    root=${root%$'\r'}
+  while IFS= read -r root; do
     [ -d "$root" ] || continue
     root=$(native_path "$(cd "$root" && pwd -P)")
     case "$top/" in "$root/"*) permitted=1 ;; esac
-  done <"$BMU_HOME/roots.txt"
+  done < <(read_roots)
   [ "$permitted" = 1 ] || { echo "repository is outside configured roots" >&2; exit 2; }
   if [ -f "$owner" ]; then
     IFS= read -r wt <"$owner"

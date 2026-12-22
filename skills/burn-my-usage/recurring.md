@@ -1,9 +1,10 @@
 # Recurring checks
 
 Checks worth doing regularly. setup copies this file to the burn home, where you switch
-checks on or off and add your own. Each run does every check marked `on` whose **Last run** is
-blank or older than its **Cadence** (7 days when it names none), before the main queue, then
-updates **Last run** and **Last result**. A check that finds work turns it into queue items
+checks on or off and add your own. A run can't change this file. Each run does every check marked
+`on` whose **Last run** is blank or older than its **Cadence** (7 days when it names none), before
+the main queue, then records **Last run** and **Last result** in `recurring-state.md` beside it.
+Wherever a check says to update either of them, or its table, it means there. A check that finds work turns it into queue items
 like anything else; findings go in the owning repo's docs or the inbox, not here.
 
 To add a check, copy a section and change it. Keep each one read-only unless it says what it
@@ -13,7 +14,7 @@ may change, and say what it must never do.
 
 ## 1. Known vulnerabilities in dependencies
 
-**Status:** on · **Last run:** · **Last result:**
+**Status:** on
 
 For each repo, run the audit its ecosystem has, read-only: `npm audit --omit=dev` (and with
 dev), an already-installed `pip-audit`, `cargo audit`, `govulncheck ./...`,
@@ -27,7 +28,7 @@ Note anything with no fix available on the card for the repo's next branch, or a
 
 ## 2. Secrets in tracked files
 
-**Status:** on · **Last run:** · **Last result:**
+**Status:** on
 
 Search tracked files only (`git ls-files`, then `git grep`) for things that look like live
 credentials: private key blocks, `AKIA[0-9A-Z]{16}`, `ghp_`/`github_pat_`, `sk-` keys,
@@ -40,7 +41,7 @@ it first, then decides whether history needs cleaning (which a run never does).
 
 ## 3. Loose ends
 
-**Status:** on · **Last run:** · **Last result:**
+**Status:** on
 
 Across every repo: uncommitted work, commits on a default branch that were never pushed,
 stashes, stray worktrees, repos left off their default branch, and `burn/` branches older than
@@ -51,7 +52,7 @@ exact commands, and a nudge on old branches ("merge, bin or defer?").
 
 ## 4. CI health on default branches
 
-**Status:** on · **Last run:** · **Last result:**
+**Status:** on
 
 For repos with a GitHub remote and `gh` signed in: `gh run list --branch <default> --limit 5`.
 A red default branch is the first Build item for that repo if the cause is clear from the log
@@ -59,7 +60,7 @@ A red default branch is the first Build item for that repo if the cause is clear
 
 ## 5. Docs: what agents load, what's out of date, what's broken
 
-**Status:** on · **Cadence:** 28 days · **Last run:** · **Last result:**
+**Status:** on · **Cadence:** 28 days
 
 Every Markdown file in each repo not marked `skip`, with the most care for the instruction
 files agents load at the start of every session (CLAUDE.md, AGENTS.md, their imports and
@@ -121,7 +122,7 @@ read-only; changes go on branches.
 
 ## 6. Security review of new commits
 
-**Status:** on · **Cadence:** 28 days · **Last run:** · **Last result:**
+**Status:** on · **Cadence:** 28 days
 
 Check 1 covers published advisories and check 2 leaked credentials, and a run reviews only its
 own branches. This reads every commit that reached each repo's default branch since the last
@@ -129,7 +130,7 @@ review, whoever wrote it, for flaws the change adds or exposes: injection, missi
 authorisation, path traversal, unsafe deserialisation or file handling, secrets logged or sent
 out, unsafe defaults.
 
-1. **Range.** For each repo not marked `skip`: from its commit in the table below to the tip of
+1. **Range.** For each repo not marked `skip`: from its commit in the table to the tip of
    its default branch (the remote's, when it has one; `repo-check.sh` has just fetched). With no
    row yet, start at the newest commit older than 30 days (`git rev-list -1 --before="30 days
    ago" <branch>`), or the first commit. No new commits: skip the repo. `git log`, `git show`
@@ -152,17 +153,14 @@ out, unsafe defaults.
 6. **Keep exploit detail out of anything that leaves the machine.** The notes stay in the run
    folder, never in a repo's docs. Where the remote is public, the branch name and commit
    message say what the fix does, not how to exploit the flaw.
-7. **Update the table** with the commit each repo was reviewed up to.
+7. **Update the table** in `recurring-state.md` with the commit each repo was reviewed up to.
 
 Never run the code under review against anything live, install a scanner, or send code to an
 outside service.
 
-| Repo | Reviewed up to | Date |
-|---|---|---|
-
 ## 7. Mail you owe or are waiting on, and matters you track
 
-**Status:** off · **Cadence:** 7 days · **Last run:** · **Last result:**
+**Status:** off · **Cadence:** 7 days
 
 Off until you fill in **Here** and switch it on. It reads your mail through a connector your
 agent already has, so read SECURITY_DECISIONS.md in the plugin (2026-12-02) first: mail is
@@ -210,7 +208,8 @@ Do this check after the others, and only as written:
    - **How:** read the document's revision id and send it with the update, so that an edit made
      meanwhile stops yours. Read again and try once more, then leave it. Replace text only where
      it occurs once. Read the result back.
-   - **Permission:** the guard refuses connector updates. To allow this one document, put a line
+   - **Permission:** the guard refuses every connector tool you haven't listed in
+     `guard-allow-mcp.txt`, the search and read tools this check needs included. For this update, put a line
      such as `mcp__docs__update_doc documentId=<id>` in `guard-allow-mcp.txt`. A line with the tool
      alone would allow every document you have. Refused: don't retry. Put the exact edits on the
      list, for a session with you present.

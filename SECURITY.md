@@ -197,13 +197,17 @@ through:
 - **Exfiltration by GET.** Data in a URL's query string through `curl` or WebFetch. It matters
   most with recurring check 7 on (off by default): that run reads your mail, and mail can carry
   instructions (SECURITY_DECISIONS.md, 2026-12-02).
-- **Tools with innocent names.** An MCP tool that writes but is called `sync_state`.
+- **What a listed connector tool does.** Connector tools are refused unless the user lists them in
+  `guard-allow-mcp.txt`. A listed tool is trusted with whatever it can do.
 - **Its own off switch.** `stop.sh` ends the run's guard; it is the documented exit, so the
   hook can't tell a legitimate finish from an early one. The run log records when it was
   called. `stop.sh --release-orphans` can also drop ownership records whose worktree git no
   longer knows; it can't release a live worktree.
 
 ### Recovering a run that won't stop
+
+If the run's session is gone, close it and use `./burn recover`, then `./burn recover --release`
+(or `recover.sh` in the scripts folder). It saves finished items and deletes no work. Otherwise:
 
 If `stop.sh` keeps saying `WORK_REMAINS`, first try `stop.sh --release-orphans <session id>`
 from the run's session or any other. If that still refuses, a live worktree is owned: open

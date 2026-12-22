@@ -110,8 +110,8 @@ At the start of every run (workflow.md step 1.4), and for `/burn-my-usage inbox`
 
    | Answer | What to do | Card afterwards |
    |---|---|---|
-   | decision, an option | It is now Build work at the front of the queue. Record the choice where the question came from (the wishlist line, or a plan doc on the branch that builds it). | Moves to Done: "Chose A on <date>. Built on `<branch>`." once built |
-   | decision, Drop | Note it beside the source item ("dropped by you, <date>") so it isn't raised again. | Done |
+   | decision, an option | It is now Build work at the front of the queue. Record the choice on the card's Done line, and in a plan doc on the branch that builds it if the question came from one. Never in the wishlist. | Moves to Done: "Chose A on <date>. Built on `<branch>`." once built |
+   | decision, Drop | Say so on its Done line ("dropped by you, <date>") so it isn't raised again. | Done |
    | any, Defer | On a full run: re-check the card against the current code, refresh it, and reopen it (step 2) so it comes back to the user. Not on an `inbox`-only call. | Open, reopened |
    | branch, Merge | On a full run: merge it ("Merge approved" below). On an `inbox`-only call: leave it for the next run. | Done once merged |
    | branch, Needs changes | Front of the queue: fix it on that branch as the note says, with tests, then refresh the card and reopen it. If the note can be read two ways, take the reading the repo's structure supports and say which on the card, so one tick corrects it. | Open, reopened |
