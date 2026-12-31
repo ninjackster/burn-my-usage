@@ -27,6 +27,7 @@ mkdir -p "$work/home" "$work/tmp" "$work/cache"
 {
   echo '(version 1)(allow default)(deny file-write*)'
   printf '(allow file-write* (subpath "%s") (subpath "/dev"))\n' "$work"
+  extra_write | sed 's/["\\]/\\&/g; s/.*/(allow file-write* (subpath "&"))/'
 } >"$work/install.sb"
 {
   cat "$work/install.sb"
@@ -38,7 +39,7 @@ mkdir -p "$work/home" "$work/tmp" "$work/cache"
 inside() { # profile, folder, command
   (
     cd "$2" || exit 2
-    export HOME="$work/home" TMPDIR="$work/tmp" npm_config_cache="$work/cache" PIP_CACHE_DIR="$work/cache/pip" CI=1
+    export HOME="$work/home" TMPDIR="$work/tmp" npm_config_cache="$work/cache" PIP_CACHE_DIR="$work/cache/pip" CLANG_MODULE_CACHE_PATH="$work/cache/swift" SWIFTPM_MODULECACHE_OVERRIDE="$work/cache/swift" CI=1
     if [ "$boxed" = 1 ]; then exec sandbox-exec -f "$work/$1.sb" bash -c "$3"; else exec bash -c "$3"; fi
   ) </dev/null
 }

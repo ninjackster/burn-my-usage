@@ -15,6 +15,19 @@ repos() {
     fi
   done
 }
+# extra_write in config.md: more folders a run's commands may write to, for tools that insist on
+# their own (Swift needs the Mac's temporary folder). Absolute paths only, never the root, the home
+# folder or anything above it.
+extra_write() {
+  local p h
+  h=$(cd "$HOME" 2>/dev/null && pwd -P) || h=$HOME
+  config_value extra_write "" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | while IFS= read -r p; do
+    case "$p" in /*) ;; *) continue ;; esac
+    p=$(cd "$p" 2>/dev/null && pwd -P) || continue
+    case "$HOME/ $h/" in *"$p/"*) case "$HOME/" in "${p%/}/"*) continue ;; esac; case "$h/" in "${p%/}/"*) continue ;; esac ;; esac
+    [ "$p" = / ] || printf '%s\n' "$p"
+  done
+}
 repo_named() { # folder name -> its path
   local r
   while IFS= read -r r; do

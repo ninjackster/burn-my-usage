@@ -24,6 +24,7 @@ Every run reads this. Edit it freely; a run never changes it (the guard refuses)
 
 - model:                        # empty: your default
 - allowed_hosts: github.com, registry.npmjs.org, pypi.org, files.pythonhosted.org   # all that commands may reach
+- extra_write:                 # more folders commands may write to, absolute and comma-separated; empty: none
 - web_fetch: no                 # yes: a run may open web pages, which can carry instructions and take data out
 - user_settings: no             # yes: load your own Claude Code settings, hooks and plugins as well
 

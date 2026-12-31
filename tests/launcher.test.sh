@@ -87,6 +87,12 @@ expect "so are git hooks" "$out" "\"$HOME/code/app/.git/hooks\""
 if command -v node >/dev/null 2>&1; then
   printf '%s' "$out" | node -e 'JSON.parse(require("fs").readFileSync(0,"utf8"))' && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL settings are valid JSON"; }
 fi
+mkdir -p "$tmp/more"
+cp "$home/config.md" "$tmp/config.extra"
+printf -- '- extra_write: %s, relative, /, %s, %s\n' "$tmp/more" "$HOME" "$tmp" >"$home/config.md"
+out=$(bash "$burn" settings | grep allowWrite)
+expect "extra_write adds a folder" "$out" "\"$HOME/code/app/.git\", \"$tmp/more\"]"
+cp "$tmp/config.extra" "$home/config.md"
 # A repository git can't read must not make its checkout writable.
 mkdir -p "$HOME/broken/app3"
 printf 'gitdir: /nonexistent\n' >"$HOME/broken/app3/.git"

@@ -125,7 +125,7 @@ settings() {
     "failIfUnavailable": true,
     "allowUnsandboxedCommands": false,
     "filesystem": {
-      "allowWrite": $(printf '%s\n' "$git" | json_list),
+      "allowWrite": $({ printf '%s\n' "$git"; extra_write; } | json_list),
       "denyWrite": $({ controls; repos | while IFS= read -r r; do git_controls "$r"; done; } | json_list)
     },
     "network": {
@@ -357,6 +357,7 @@ launch() { # mode
   cd "$BMU_HOME" || die "cannot enter $BMU_HOME"
   # Package managers keep caches in the home folder, which the sandbox makes read-only.
   export npm_config_cache="$BMU_HOME/cache/npm" PIP_CACHE_DIR="$BMU_HOME/cache/pip" UV_CACHE_DIR="$BMU_HOME/cache/uv"
+  export CLANG_MODULE_CACHE_PATH="$BMU_HOME/cache/swift" SWIFTPM_MODULECACHE_OVERRIDE="$BMU_HOME/cache/swift"
   export GIT_TERMINAL_PROMPT=0
   # Git's own housekeeping would rewrite files the sandbox protects.
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0
