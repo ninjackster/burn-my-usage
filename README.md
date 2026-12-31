@@ -36,6 +36,8 @@ cd burn-my-usage
 ./burn run                          # then leave the window open
 ./burn run --last-night             # in the last 24 hours of your week: use what's left
 ./burn report                       # what it did; starts no session and uses no usage
+./burn verify                       # run its branches' tests again, in a fresh copy
+./burn review                       # answer its questions and branches, one at a time
 ```
 
 `init` starts cautiously: a 70% stop line, no pushes, no ideas, three read-only checks. Change them

@@ -16,7 +16,7 @@ const files = [
   ...['SKILL.md', 'inbox.md', 'lessons.md', 'recurring.md', 'setup.md', 'workflow.md', 'worktrees.md',
     'hosts/claude-code.md', 'hosts/codex.md',
     'scripts/context-codex.mjs', 'scripts/hook-codex.mjs', 'scripts/hook-supervisor.ps1', 'scripts/guard-codex.mjs', 'scripts/guard.sh',
-    'scripts/docs-budget.sh', 'scripts/leak-check.sh', 'scripts/lib.sh', 'scripts/repo-check.sh', 'scripts/start.sh', 'scripts/stop.sh',
+    'scripts/docs-budget.sh', 'scripts/evidence.sh', 'scripts/evidence-lib.sh', 'scripts/leak-check.sh', 'scripts/lib.sh', 'scripts/repo-check.sh', 'scripts/start.sh', 'scripts/stop.sh',
     'scripts/usage-codex.mjs', 'scripts/codex-quota-transport.mjs', 'scripts/usage-tap.sh', 'scripts/usage-validate.awk', 'scripts/usage.sh', 'scripts/wish.sh', 'scripts/work-item.sh',
     'templates/config.md', 'templates/INBOX.md', 'templates/lessons.md', 'templates/log.md', 'templates/recurring-state.md', 'templates/wishlist.md']
     .map(f => `skills/burn-my-usage/${f}`)

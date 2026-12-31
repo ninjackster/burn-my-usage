@@ -27,6 +27,11 @@ Every run reads this. Edit it freely; a run never changes it (the guard refuses)
 - web_fetch: no                 # yes: a run may open web pages, which can carry instructions and take data out
 - user_settings: no             # yes: load your own Claude Code settings, hooks and plugins as well
 
+## Tests
+
+Runs and `./burn verify` use a repo's own `npm test`, or unittest for a `tests/` folder of Python
+files. For any other repo, add a line: `- test <repo folder name>: <command>`.
+
 ## Repos
 
 Tiers decide where usage goes first. A repo not listed counts as `normal` if it has had a

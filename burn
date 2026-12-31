@@ -8,6 +8,8 @@
 #   ./burn run --last-night   within 24 hours of the weekly reset: use up to 100% of the week, and
 #                             stop 15 minutes before it resets
 #   ./burn report             show what the last run did and what waits for you; starts no session
+#   ./burn review [<repo>]    answer the inbox, one card at a time
+#   ./burn verify [<repo>]    run waiting branches' tests again, in a fresh copy
 #   ./burn inbox | status     process your answers, or see where things stand
 #   ./burn wish "<repo>: <what>. Done when <check>."
 #   ./burn lessons            approve or drop what runs want to remember
@@ -31,6 +33,8 @@ scripts="$skill/scripts"
 export BURN_MY_USAGE_HOME="${BURN_MY_USAGE_HOME:-$HOME/.burn-my-usage}"
 unset BMU_HOST
 . "$scripts/lib.sh"
+. "$scripts/user-lib.sh"
+. "$scripts/evidence-lib.sh"
 
 die() { printf 'burn: %s\n' "$1" >&2; exit "${2:-1}"; }
 
@@ -53,21 +57,6 @@ json_list() { # one item per line on stdin -> a JSON array
   printf ']'
 }
 words() { printf '%s\n' "$1" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
-
-# Every repository under roots.txt, as deep as repo-check.sh looks.
-repos() {
-  local root r
-  read_roots | while IFS= read -r root; do
-    [ -d "$root" ] || continue
-    if [ -e "$root/.git" ]; then
-      printf '%s\n' "$root"
-    else
-      (cd "$root" && find . -mindepth 2 -maxdepth 3 -name .git -not -path '*/node_modules/*' \
-        -not -path '*/vendor/*' -not -path '*/.*/.git' 2>/dev/null) | sed 's|/\.git$||; s|^\./||' | sort |
-        while IFS= read -r r; do printf '%s/%s\n' "$root" "$r"; done
-    fi
-  done
-}
 
 synced() { # is the path in a folder a cloud client syncs?
   case "$1/" in
@@ -294,32 +283,9 @@ check() {
   return $bad
 }
 
-# What a run writes is shown as text: no control characters reach the terminal.
-plain() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }
-
-# The default branch, here and on the remote: work merged into either isn't waiting.
-default_refs() { # repository -> full ref names, one per line
-  local g b
-  g=$(git -C "$1" symbolic-ref -q refs/remotes/origin/HEAD)
-  b=${g#refs/remotes/origin/}
-  if [ -z "$b" ]; then
-    for b in main master; do git -C "$1" show-ref -q --verify "refs/heads/$b" && break; done
-  fi
-  for b in "refs/heads/$b" "$g"; do
-    [ -n "$b" ] && git -C "$1" show-ref -q --verify "$b" && printf '%s\n' "$b"
-  done
-}
-merged() { # repository, branch, refs -> is the branch in one of them?
-  local ref
-  while IFS= read -r ref; do
-    [ -n "$ref" ] && git -C "$1" merge-base --is-ancestor "refs/heads/$2" "$ref" 2>/dev/null && return 0
-  done <<<"$3"
-  return 1
-}
-
 # Reads files and git only: no session, no usage, no network, and it changes nothing.
 report() {
-  local d last="" r refs any=0 b
+  local d last="" r refs any=0 b sha
   [ -f "$BMU_HOME/config.md" ] || die "no burn home at $BMU_HOME: run burn init <repo>..."
   # Run folders start with their date and time, so the last by name is the newest.
   for d in "$BMU_HOME"/runs/*/; do [ -d "$d" ] && last=${d%/}; done
@@ -341,7 +307,7 @@ report() {
   if [ -f "$BMU_HOME/INBOX.md" ]; then
     awk '/^## / { s = $2 } /^### / { n[s]++ }
       END { printf "Inbox: %d to decide, %d to review, %d jobs\n", n["Decide"], n["Review"], n["Jobs"] }' "$BMU_HOME/INBOX.md"
-    echo "Answer in: $BMU_HOME/INBOX.md"
+    echo "To answer: burn review   (or edit $BMU_HOME/INBOX.md)"
   fi
   echo
   echo "Branches not merged:"
@@ -349,12 +315,13 @@ report() {
     [ -n "$r" ] || continue
     refs=$(default_refs "$r")
     while IFS= read -r b; do
-      b=${b#refs/heads/}
-      merged "$r" "$b" "$refs" && continue
+      [ -n "$b" ] || continue
       any=1
-      printf '  %s  %s\n    %s\n   %s\n' "${r##*/}" "$b" "$(git -C "$r" log -1 --format=%s "refs/heads/$b" --)" \
-        "$(git -C "$r" diff --no-ext-diff --shortstat "${refs%%$'\n'*}...refs/heads/$b" -- 2>/dev/null)" | plain
-    done < <(git -C "$r" for-each-ref --sort=-committerdate --format='%(refname)' refs/heads/burn/)
+      sha=$(git -C "$r" rev-parse "refs/heads/$b")
+      printf '  %s  %s\n    %s\n   %s\n    %s\n' "${r##*/}" "$b" "$(git -C "$r" log -1 --format=%s "$sha" --)" \
+        "$(git -C "$r" diff --no-ext-diff --shortstat "${refs%%$'\n'*}...$sha" -- 2>/dev/null)" \
+        "$(evidence_line "${r##*/}" "$b" "$sha")" | plain
+    done < <(waiting "$r")
   done < <(repos)
   [ "$any" = 1 ] || echo "  none"
   [ ! -s "$BMU_HOME/lessons-proposed.md" ] || printf '\nLessons wait for you: burn lessons\n'
@@ -430,8 +397,10 @@ case "$cmd" in
   plan | run | inbox | status) launch "$cmd" ;;
   wish) bash "$scripts/wish.sh" "$*" ;;
   report) report ;;
+  review) bash "$scripts/review.sh" "$@" ;;
+  verify) bash "$scripts/verify.sh" "$@" ;;
   lessons) lessons ;;
   recover) bash "$scripts/recover.sh" "$@" ;;
   settings) settings ;;
-  *) sed -n '4,15p' "$self" | sed 's/^# \{0,1\}//'; [ "$cmd" = help ] || exit 2 ;;
+  *) sed -n '4,17p' "$self" | sed 's/^# \{0,1\}//'; [ "$cmd" = help ] || exit 2 ;;
 esac

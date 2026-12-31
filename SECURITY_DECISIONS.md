@@ -46,6 +46,24 @@ comparison by name. So are the instruction files a session started there would l
 the user answers.
 **Checked.** `run-controls.test.sh`: each file against six ways of writing it.
 
+## 2026-12-30: test results the user can check, and answering cards from the terminal
+
+**Problem.** What a card says about a branch's tests is the run's own prose. And a Merge tick was
+made by hand in a text file, with nothing tying it to the commit the user had read about.
+**Chosen.** `evidence.sh` runs a repository's own test command on an item's commit and keeps the
+output. It takes no command from the run, because the guard would not see what was in it.
+`./burn verify` is the user's: it runs the tests again in a fresh copy, then on the old code, where
+they should fail. It runs code the run wrote, so on macOS that code writes only to a temporary
+folder and reaches no network; packages are installed first, without their scripts. Elsewhere it
+refuses unless told `--unsandboxed`. `./burn review` ticks boxes for the user, refuses Merge when
+the branch has moved since its card, notes the approved commit, and keeps the reason for a Bin in
+lessons.md. It merges and deletes nothing.
+**Still open.** A program the run starts could write a file in `evidence/`, as it can in `active/`.
+`verify` doesn't read those files before testing, so its own result is the one to trust. Its tests
+can read files on this computer; without a network they can't send them.
+**Checked.** `review.test.sh`. Its network check failed on the first version, which allowed any
+outgoing connection.
+
 ## 2026-12-22: a last-night run
 
 **Problem.** Using what is left before the weekly reset took BURN IT ALL plus a hand-set `stop_by`.

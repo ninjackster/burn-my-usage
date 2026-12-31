@@ -193,6 +193,9 @@ elif [ "$mode" = finish ]; then
   rm -f "$owner"
   echo "SAVED=$sha"
   echo "BACKUP=$(native_path "$bundle")"
+  . "$here/evidence-lib.sh"
+  [ -f "$(evidence_file "$name" "$branch" "$sha" run)" ] ||
+    echo "NO_EVIDENCE: no saved test result for this commit (evidence.sh). Say on the card what was checked and how."
   if ! git -C "$top" worktree remove "$wt"; then
     # Never force it. The folder is the user's to delete once nothing holds it.
     printf 'Leftover: %s (worktree removal failed; delete the folder by hand)\n' "$(native_path "$wt")" >>"$handoff" || true

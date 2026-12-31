@@ -220,6 +220,9 @@ the card, and mark it "needs your eye".
    A finding or scanner failure blocks the commit. The guard repeats it before commits.
    **Commit**, then push the branch if `push_branches` allows it for this repo
    (`git push -u origin burn/...`, always naming the branch). Never open a pull request.
+   After the commit, `bash "<scripts>/evidence.sh" "<session>" "<repo>" "<slug>"`: it runs the
+   repo's own tests on that commit and keeps the output for the user. Commit again and it needs
+   running again. A failure there is a failure: fix it, or say so on the card.
 10. **Card:** add or update the branch's card in `INBOX.md` ([inbox.md](inbox.md)).
 11. **Save and finish** with work-item.sh as [worktrees.md](worktrees.md) describes: verified
     bundle, current handoff, clean owned worktree removed, branch retained. The original
