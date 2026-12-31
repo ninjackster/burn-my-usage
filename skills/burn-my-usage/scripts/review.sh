@@ -34,10 +34,13 @@ boxes() { # first, last -> "<line> <text>" for each empty box of the newest set
     { more = 0 }
     END { for (i = 1; i <= n; i++) print line[i], text[i] }' "$inbox"
 }
-answer() { # line of the box, last line of the card, note -> writes both
-  NOTE=$3 awk -v box="$1" -v last="$2" '
+answer() { # line of the box, last line of the card, note, the card's first line, approved commit
+  # The guard reads the approved commit from "tip:" in the card's comment line. A card that only
+  # names it in its text gets that added, once the two are known to agree.
+  NOTE=$3 awk -v box="$1" -v last="$2" -v first="$4" -v tip="${5:-}" '
     { l[NR] = $0 }
     NR > box && NR <= last && /^\*\*Note:\*\*/ { note = NR }
+    tip != "" && NR > first && NR <= last && /^<!--.*-->/ && !/[^a-z-]tip:/ { sub(/ *-->/, " · tip: " tip " -->", l[NR]) }
     END {
       sub(/^- \[ \]/, "- [x]", l[box])
       if (ENVIRON["NOTE"] != "") { if (note) l[note] = l[note] " " ENVIRON["NOTE"]; else l[last] = l[last] "\n**Note:** " ENVIRON["NOTE"] }
@@ -116,11 +119,12 @@ while :; do
       *)
         c=$(printf '%s\n' "$list" | sed -n "${REPLY}p")
         [ -n "$c" ] || { echo "There is no choice $REPLY."; continue; }
-        box=${c%% *} label=${c#* } note=""
+        box=${c%% *} label=${c#* } note="" approved=""
         case "$section/$label" in
           Review/Merge*)
             [ -n "$sha" ] || { echo "There is no such branch to merge."; continue; }
-            tip=$(sed -n "${first},${last}p" "$inbox" | sed -n 's/.*[Tt]ip `\([0-9a-f]\{7,40\}\)`.*/\1/p' | tail -n 1)
+            tip=$(sed -n "${first},${last}p" "$inbox" | sed -n 's/^<!--.*[^a-z-]tip:[[:space:]]*\([0-9a-f]\{7,40\}\).*/\1/p' | tail -n 1)
+            [ -n "$tip" ] || tip=$(sed -n "${first},${last}p" "$inbox" | sed -n 's/.*[Tt]ip `\([0-9a-f]\{7,40\}\)`.*/\1/p' | tail -n 1)
             case "$sha" in
               "${tip:-none}"*) ;;
               *)
@@ -129,7 +133,7 @@ while :; do
                 continue
                 ;;
             esac
-            note="Approved at $sha."
+            note="Approved at $sha." approved=$sha
             ;;
           Review/"Needs changes"*)
             ask "What should change? " || break 2
@@ -142,7 +146,7 @@ while :; do
             ;;
           *) ask "Note (Enter for none): " || break 2; note=$REPLY ;;
         esac
-        answer "$box" "$last" "$note" || { echo "review: could not write $inbox" >&2; exit 1; }
+        answer "$box" "$last" "$note" "$first" "$approved" || { echo "review: could not write $inbox" >&2; exit 1; }
         case "$section/$label" in
           Review/Bin* | */Drop*)
             [ -z "$note" ] || printf -- '- %s: I turned down "%s". Reason: %s\n' "$(date +%Y-%m-%d)" "$title" "$note" >>"$BMU_HOME/lessons.md"

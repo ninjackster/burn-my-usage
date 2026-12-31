@@ -30,14 +30,27 @@ Note anything with no fix available on the card for the repo's next branch, or a
 
 **Status:** on
 
-Search tracked files only (`git ls-files`, then `git grep`) for things that look like live
-credentials: private key blocks, `AKIA[0-9A-Z]{16}`, `ghp_`/`github_pat_`, `sk-` keys,
-`xox[abp]-` tokens, `-----BEGIN`, passwords in connection strings. Use `gitleaks detect
---no-git` or `trufflehog filesystem` if installed.
+Run `bash "<scripts>/secret-scan.sh" "<repo>"` for each repo. It searches the tracked files, and the
+history too if gitleaks is installed, and prints places only: a file, a line and a kind, and the
+commit for one from the history. **Use nothing else.** Whatever a command prints is in the
+conversation, so a search that shows the matching line has already leaked it.
 
-**Never print a value**, not even part of it. Report the file and line only. A likely live
-secret is a hard stop for that repo and a job card at the top of the inbox: the user rotates
-it first, then decides whether history needs cleaning (which a run never does).
+Its last line starts `SCANNED=`, and names anything in the repo it left out: put that on **Last
+result**. With `NOT_SCANNED=`, or with neither line (a timeout, say), the repo wasn't scanned, which
+is never clean.
+
+**Never open, print, blame or diff a place it names** to see whether the value is real, in this check
+or any other this run. Judge by the place:
+
+- **In a test, a fixture or an example** it's probably made up. Name the place on **Last result** and
+  carry on.
+- **Listed under "Secrets: places the user cleared"** in `recurring-state.md`: leave it out. Add one
+  there, as `file: kind` (and the heading, if it's missing), only when the user has said it's fine or has ticked its card Done. The
+  history keeps a value that has been replaced, so finding it there again doesn't reopen the card.
+- **Anywhere else** it counts as live until the user has looked. Start nothing in that repo this run,
+  and carry on with the others. Put one job card at the top of the inbox with the file, line, commit
+  and kind. The user replaces the value first, then decides whether history needs cleaning (which a
+  run never does), or says it's fine.
 
 ## 3. Loose ends
 
@@ -137,7 +150,8 @@ out, unsafe defaults.
    and `git diff` read the range without touching the checkout.
 2. **Read where it matters first:** code that takes input from outside, authentication and
    sessions, files and paths, processes and shells, network calls, secrets. Read enough of the
-   surrounding code to judge whether a flaw can be reached. In a large range, say on **Last
+   surrounding code to judge whether a flaw can be reached. Leave out files check 2 named: a diff
+   would print the value. In a large range, say on **Last
    result** what was left unread.
 3. **Write each candidate down** in the run folder (`security-review.md`): file and line, the
    commit that brought it in, what an attacker controls, how it reaches the flaw, what they get.

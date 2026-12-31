@@ -117,6 +117,18 @@ expect "a choice is saved" "$(cat "$home/INBOX.md")" "- [x] **A. The first (reco
 expect "with its note" "$(cat "$home/INBOX.md")" "**Note:** with a note"
 expect "Merge is tied to the commit" "$(cat "$home/INBOX.md")" "Approved at $(git -C "$app" rev-parse "burn/$day-fix")."
 expect "one box a card" "$(grep -c '^- \[x\]' "$home/INBOX.md")" 3
+expect "and written where the guard looks" "$(cat "$home/INBOX.md")" "kind: branch · tip: $(git -C "$app" rev-parse "burn/$day-fix") -->"
+# What review writes is what the guard accepts, for that commit only.
+merging() { printf '{"session_id":"run-2","cwd":"%s","tool_name":"Bash","tool_input":{"command":"git merge --no-ff %s"}}' "$app" "$1" | bash "$s/guard.sh" 2>&1; }
+usage
+bash "$s/start.sh" --run run-2 >/dev/null
+refute "the guard lets the next run merge it" "$(merging "burn/$day-fix")" '"deny"'
+expect "but not one left open" "$(merging "burn/$day-weak")" '"deny"'
+was=$(git -C "$app" rev-parse "burn/$day-fix")
+git -C "$app" update-ref "refs/heads/burn/$day-fix" "$(git -C "$app" -c user.name=t -c user.email=t@example.com commit-tree "$was^{tree}" -p "$was" -m later)"
+expect "nor the same branch with a later commit" "$(merging "burn/$day-fix")" '"deny"'
+git -C "$app" update-ref "refs/heads/burn/$day-fix" "$was"
+bash "$s/stop.sh" run-2 >/dev/null
 expect "the rest stays open" "$out" "2 answered, 1 still open"
 out=$(review '1\ns\n')
 expect "a branch that moved can't be approved" "$out" "Not marked: the card describes commit 0000000"

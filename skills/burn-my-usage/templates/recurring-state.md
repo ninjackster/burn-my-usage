@@ -10,3 +10,11 @@ recurring.md, which a run can't change.
 
 | Repo | Reviewed up to | Date |
 |---|---|---|
+
+## Secrets: places the user cleared
+
+Check 2 leaves these out. A run adds one only after the user has said it is fine or already replaced,
+as `file: kind`, with the date.
+
+| Repo | Place | Date |
+|---|---|---|

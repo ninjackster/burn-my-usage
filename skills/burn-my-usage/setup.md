@@ -152,7 +152,12 @@ gives the id to write there. To stop using it, clear `inbox_page:`; runs go back
 - **Issues:** offer `issues: on` with a label (default `burn-ok`). Only issues they or
   `trusted_issue_authors` wrote are used, because anyone can file an issue on a public repo.
 - **Extra deny patterns:** `guard-deny.txt` in the burn home, one regular expression per line,
-  for their own deploy scripts and the like (`deploy\.sh`, `make (release|ship)`).
+  for their own deploy scripts and the like (`deploy\.sh`, `make (release|ship)`). A shell
+  command that matches a line is refused. With `read-ok:` in front (`read-ok: deploy\.sh`), a
+  run may still read the file with git: `git show`, `git diff`, `git log` or `git grep` as the
+  whole command, with no pipe, redirect or second command. A line without it refuses reads too,
+  and wins when a command matches both. Add the mark only where the installed `guard.sh` has
+  `read-ok` in it: in an older one a marked line refuses nothing.
 - **Wishlist:** show them `wishlist.md`. Jotting things there during the week is what makes
   the runs useful, and saying "wishlist <repo>: <what>" in any session adds a line for them. Most repo plans are prose rather than `- [ ]` checklists, which a run
   can read but often finds held for the user; the wishlist is the reliable way to queue work.
