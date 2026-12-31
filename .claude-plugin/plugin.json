@@ -1,12 +1,12 @@
 {
   "name": "burn-my-usage",
   "displayName": "Burn My Usage",
-  "version": "0.2.14",
+  "version": "0.3.0",
   "description": "Unattended repository work in isolated worktrees, with staged leak checks, recoverable branches and a local decision inbox. Claude Code only.",
   "author": {
     "name": "FantasticSalad"
   },
-  "repository": "https://github.com/FantasticSalad/burn-my-usage",
+  "repository": "https://github.com/ninjackster/burn-my-usage",
   "license": "MIT",
   "keywords": [
     "automation",
@@ -16,5 +16,5 @@
     "git",
     "weekly"
   ],
-  "homepage": "https://github.com/FantasticSalad/burn-my-usage"
+  "homepage": "https://github.com/ninjackster/burn-my-usage"
 }

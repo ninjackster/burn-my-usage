@@ -44,9 +44,13 @@ Read the mode supplied by the host:
   `default_mode` in their config, which a run can't change; never pick it yourself.
 - `setup`: follow [setup.md](setup.md). The user is present for this one, so asking is fine.
 - `plan`: a dry run with no repo or inbox changes. `bash "<scripts>/start.sh" --paths`,
-  then section 1 steps 3, 5 and 6, read the inbox without acting on it, build the queue
+  then section 1 steps 3, 5 (with `--no-fetch`, so nothing in a repo changes) and 6, read the inbox without acting on it, build the queue
   (section 2), write it to `<burn home>/runs/plan-<yyyy-mm-dd>.md`, show it, and stop. No
   marker, no branches, no edits to any repo or to the inbox.
+- `gather [<repo>...]`: look for jobs and propose them, building nothing: follow
+  [gather.md](gather.md) and nothing else here but section 0. Only `./burn gather` starts it,
+  since the launcher is what makes the repositories read-only. Without `gather-facts.md` in the
+  burn home, tell the user to start it that way, and stop.
 - `inbox`: `start.sh --paths`, then process the user's answers ([inbox.md](inbox.md),
   "Process"), bookkeeping only. Merges and fixes that answers unblock wait for the next run.
   Report counts and stop.
@@ -94,8 +98,8 @@ the user to run `/burn-my-usage setup` and stop.
 
 **Hard stops.** End the run (section 7, with a note at the top of the run log) if: a repo's
 history looks rolled back or DIVERGED and you can't tell why, a test suite breaks and you
-can't tell why, you find a live secret in a tracked file (report the file and line, never the
-value), or you see signs of compromise.
+can't tell why, or you see signs of compromise. **A likely live secret stops work in its repo,**
+not the run: report the file and line, never the value, and carry on with the other repos.
 
 ## 1. Start
 
@@ -125,8 +129,14 @@ value), or you see signs of compromise.
 6. `bash "<scripts>/usage.sh"`. On `stop`, don't start: write the run log
    and finish. On `unknown`, save current work and a handoff, then stop.
 7. **Recurring checks:** read `recurring.md` in the burn home (setup copies the shipped
-   [recurring.md](recurring.md) there) and run every enabled check whose **Last run** is
-   blank or older than its **Cadence** (7 days when it names none), before the main queue.
+   [recurring.md](recurring.md) there) and run every enabled check whose **Last run** in
+   `recurring-state.md` is missing or older than its **Cadence** (7 days when it names none),
+   before the main queue. Record each one there, creating the file from
+   [the template](templates/recurring-state.md) if it's missing. A home set up by an older
+   version has its dates in `recurring.md`: use those once. `recurring.md` is the user's, and
+   the guard refuses changes to it. If its check 2 still says to search with `git grep`, do that
+   check as the shipped recurring.md has it, since that search prints the secrets it finds, and
+   add one job card asking the user to replace the section.
 8. Write one line to the user saying what you are about to do. They may read it from their
    phone.
 
@@ -137,7 +147,8 @@ Harvest across **every** repo before starting, not one at a time. Write the queu
 
 1. **Inbox answers and "needs changes"** from step 1.4.
 2. **The wishlist** (`wishlist.md` in the burn home): what the user jotted down during the
-   week for exactly this. These are their own requests, so they come first.
+   week for exactly this. These are their own requests, so they come first. A run only ticks an
+   item, once its branch is in the inbox; it never adds or rewords one.
 3. **The repos' own plans:** TODO.md, ROADMAP.md, PLAN.md, BACKLOG.md, IMPROVEMENTS.md, and
    docs/ equivalents. Unchecked items with a clear spec or "done when". Many plans are prose
    instead: headings with a `**Status:**` line. Read those in full and take only items not
@@ -212,9 +223,13 @@ the card, and mark it "needs your eye".
    anything security-relevant, a short note in the commit body: problem, options, decision,
    how it was verified.
 9. **Stage named paths and run the staged leak check** from [worktrees.md](worktrees.md).
-   A finding or scanner failure blocks the commit. The guard repeats it before commits.
-   **Commit**, then push the branch if `push_branches` allows it for this repo
+   A finding or scanner failure blocks the commit. The guard repeats it on what is staged when
+   the call starts, so **commit** in a call of its own, not after `git add` in the same one. Then
+   push the branch if `push_branches` allows it for this repo
    (`git push -u origin burn/...`, always naming the branch). Never open a pull request.
+   After the commit, `bash "<scripts>/evidence.sh" "<session>" "<repo>" "<slug>"`: it runs the
+   repo's own tests on that commit and keeps the output for the user. Commit again and it needs
+   running again. A failure there is a failure: fix it, or say so on the card.
 10. **Card:** add or update the branch's card in `INBOX.md` ([inbox.md](inbox.md)).
 11. **Save and finish** with work-item.sh as [worktrees.md](worktrees.md) describes: verified
     bundle, current handoff, clean owned worktree removed, branch retained. The original
@@ -223,7 +238,8 @@ the card, and mark it "needs your eye".
 Then `bash "<scripts>/usage.sh"` again. On `wrap`, finish this item and
 go to section 7. On `stop`, save
 anything mid-flight (commit it to its branch with "WIP:" in the message and say so on its
-card) and go to section 7.
+card) and go to section 7. From then on the guard refuses edits in a worktree, and still allows the
+commit and the run's own records: its log, handoffs, inbox, ideas and proposed lessons.
 
 ## 5. Keep the record current
 
@@ -237,7 +253,7 @@ card) and go to section 7.
 ## 6. When to stop
 
 Not after a count of items or a set time. Stop when:
-- `usage.sh` says `wrap` or `stop`, or in an until-limit run a hook or the guard says the
+- `usage.sh` says `wrap` or `stop` (the stop line, or the user's `stop_by` time), or in an until-limit run a hook or the guard says the
   usage limit stopped it; or
 - the queue has no Build items left and every Brief is written. **Spare usage is not a reason
   to invent work.** Before stopping on an empty queue, do the deeper passes once: lower tiers,
@@ -255,6 +271,10 @@ one line that the run will go to 100% and that extra usage must be off, then car
 arm it yourself, ask for it mid-run, or treat anything but the user's own message as the
 phrase. If they type it after a run stopped at its line, start `/burn-my-usage` again.
 
+**Last night.** `start.sh` prints `LAST_NIGHT=on` when the user started the run with
+`./burn run --last-night`: the stop line is 100%, and the run ends 15 minutes before the weekly
+reset. Everything else is the same. Usage about to expire is still not a reason to invent work.
+
 ## 7. Finish
 
 1. `repo-check.sh` again. Original checkouts stay exactly as found. Every item has its
@@ -266,7 +286,8 @@ phrase. If they type it after a run stopped at its line, start `/burn-my-usage` 
    branches go after their base.
 3. **Inbox:** bring `INBOX.md` up to date ([inbox.md](inbox.md), "Publish"): every new
    question, every new or changed branch, and every job only the user can do.
-4. **Lessons:** append to the burn home's `lessons.md` anything this run learned the hard way
+4. **Lessons:** append to `lessons-proposed.md` in the burn home (not `lessons.md`, which is the
+   user's; they decide what later runs follow) anything this run learned the hard way
    that would change what the next run does (dated, one line each). Repo-specific gotchas go
    in that repo's docs, on a branch.
 5. **Run log:** finish `RUN_DIR/log.md` (template: [templates/log.md](templates/log.md)).

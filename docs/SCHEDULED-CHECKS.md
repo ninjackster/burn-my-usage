@@ -20,8 +20,8 @@ An optional schedule that runs **only the recurring checks that are due**, betwe
 - Read-only. A scheduled pass reports. It never builds, commits, pushes or merges. Anything
   that needs fixing becomes a wishlist line or an inbox card for the next run, the way a
   check's findings do today.
-- Same files. It reads cadences and **Last run** from the burn home's `recurring.md`, writes
-  results to `INBOX.md`, and updates **Last run** and **Last result**, so the next run doesn't
+- Same files. It reads cadences from the burn home's `recurring.md`, writes results to
+  `INBOX.md`, and updates **Last run** and **Last result** in `recurring-state.md`, so the next run doesn't
   repeat a check that just ran.
 - Same limits. The guard and the leak check apply. It refuses to start when usage data is
   missing or below the user's floor, as a run does, and it stops after the checks.
@@ -41,7 +41,7 @@ An optional schedule that runs **only the recurring checks that are due**, betwe
 ## Open questions
 
 - One schedule per machine: two machines sharing a burn home through a sync folder would run
-  every check twice and race on `recurring.md`. A lock file in the home, or one machine named
+  every check twice and race on `recurring-state.md`. A lock file in the home, or one machine named
   in config, would settle it.
 - Whether `checks` mode should also refresh the inbox page, or leave that to the next
   interactive "show inbox".

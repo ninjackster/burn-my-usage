@@ -129,10 +129,12 @@ for root in "$@"; do
     check_repo "$root" "$(basename "$root")"
     continue
   fi
+  # Searched from inside, so a root that is a link, or sits under a hidden folder, still counts.
   while IFS= read -r g; do
     d=${g%/.git}
-    check_repo "$d" "${d#"$root"/}"
-  done < <(find "$root" -mindepth 2 -maxdepth 3 -name .git \
+    d=${d#./}
+    check_repo "$root/$d" "$d"
+  done < <(cd "$root" 2>/dev/null && find . -mindepth 2 -maxdepth 3 -name .git \
     -not -path '*/node_modules/*' -not -path '*/vendor/*' -not -path '*/.*/.git' 2>/dev/null | sort)
 done
 

@@ -72,18 +72,20 @@ During a run it refuses:
 | Area | Refused | Allowed |
 |---|---|---|
 | Push | anything but `burn/` destinations (`HEAD` counts as the current branch); force in any spelling (`-f`, `-uf`, `+refspec`, `--force-with-lease`), `--all`, `--tags`, `--mirror`, a bare `git push`, `--no-verify`; the low-level `send-pack` and `http-push` | `git push -u origin burn/...`, deleting `burn/` branches |
-| Commits | `commit`, `cherry-pick`, `revert`, `rebase`, `reset`, non-ff `pull` unless the repo is on a `burn/` branch, including a branch switched to earlier in the same command or named by `--git-dir`/`--work-tree`; `commit -n` in any flag cluster; `git am`, which commits a patch without the staged checks; a commit whose staged changes include agent, CI or git configuration, however the file was changed | the burn home's own repo |
-| Merges | into a non-`burn/` branch, unless it's a fast-forward from its own upstream, or every ref named is a `burn/` branch the user approved: its inbox card has Merge ticked after its last reopen, or the inbox page holds an approval of the commit the branch is at now (option values such as `-m "..."` are not refs) | merges on `burn/` branches |
+| Commits | `commit`, `cherry-pick`, `revert`, `rebase`, `reset`, non-ff `pull` unless the repo is on a `burn/` branch, including a branch switched to earlier in the same command or named by `--git-dir`; the same, and `push` and `stash`, where the guard can't tell the folder or the branch: after a `cd` in a pipe, a background job, a condition or braces, one that may fail, `popd`, `--work-tree`, or a `git switch` not joined on with `&&` or not to a plain branch name (`git switch -`); `rebase <x> <branch>` when that branch isn't a `burn/` one; `commit -n` in any flag cluster; `git am`, which commits a patch without the staged checks; a commit whose staged changes include agent, CI or git configuration, however the file was changed; in the burn home's own repo, if it is one, anything that brings in another commit (`merge`, `pull`, `switch`, `checkout`, `reset`, `stash` and the like) | `add` and `commit` in the burn home's own repo |
+| Merges | into a non-`burn/` branch, unless it is the only command in its call (`cd` aside), has no option that could change what comes in (a strategy, `--squash`, `-c`), and is either a fast-forward to `origin`'s copy of that branch, whatever else goes by that name, or a merge into the default branch of `burn/` branches the user approved at the commit they are at now: Merge is ticked, after the last reopen, on a card in `INBOX.md` that names that commit (`tip:`), or the inbox page holds an approval of it, read in the last 15 minutes; a pull of an approved branch; a `fetch` or `pull` refspec that writes anything but a `burn/` branch or `origin`'s own copy of the same name (option values such as `-m "..."` are not refs) | merges on `burn/` branches |
 | Proof branches | a commit or stash on a `burn/proof-*` branch (made by `work-item.sh proof` to break code on purpose and show a check catches it); any push, merge, pull, cherry-pick, rebase, revert, `am` or `format-patch` that names one | edits in a proof worktree, then `work-item.sh discard` |
-| Destructive git | `reset --hard`, `clean -f`, `checkout -f`/`-- .`, `restore .`, `stash drop/clear`, deleting or force-moving non-burn branches, `filter-branch`, `update-ref`, `reflog expire`, `gc`, config writes, remote changes; `-c` settings for hooks, credentials, aliases, remotes, URL rewrites and includes, quoted or not; `--config-env`; the same settings, another repository or another index from the environment (`GIT_CONFIG_*`, `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_SSH*`); a git alias | reads, `stash push`, worktrees |
+| Destructive git | `reset --hard`, `clean -f`, `checkout -f`/`-- .`, `restore .`, `stash drop/clear`, deleting or force-moving non-burn branches in any spelling of the flags (`branch -qf`, `--forc`; `checkout -B`, `switch -C` and `worktree add -B` only as `-B burn/...`, written out), `branch -m` with one name, which renames the branch it is on, `lfs migrate`, `submodule update` with `--merge` or `--rebase`, `gh pr checkout` without `--detach`, `symbolic-ref` with a target, `fast-import`, `filter-branch`, `update-ref`, `reflog expire`, `gc`, config writes, remote changes; `-c` settings for hooks, credentials, aliases, remotes, branches, URL rewrites and includes, quoted or not; `--config-env`; the same settings, another repository, index or object store, or replaced commits from the environment (`GIT_CONFIG_*`, `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_REPLACE_REF_BASE`, `GIT_SSH*` and the like); `fetch --stdin`; a git command the guard has no rule for, an alias included; one whose words are escaped, substituted or in a brace list (`me\rge`, `{merge,x}`), or come from `xargs`, unless it reads, adds or removes files | reads, `stash push`, worktrees |
 | Outward actions | `gh` writes (PRs, issues, releases, repo settings, secrets, workflow runs, `api` with a method other than GET or with fields, in any spelling), `gh alias set`, `gh config set`, package publishing, cloud and infrastructure CLIs, `scp`/`sftp`/`rsync`, `ssh` to any host not listed in the user's `guard-allow-ssh.txt`, and to a listed one with any option but `-T -q -n -x -a` and `-o` BatchMode=yes, StrictHostKeyChecking=yes, ConnectTimeout or LogLevel quiet/error (no forwarding, jump hosts, other keys or config files, before or after the host), `git send-email`/`imap-send`/`daemon`/`instaweb`, curl/wget/PowerShell sending data (PowerShell parameter prefixes such as `-Meth Post` included), text piped into a shell (`curl | sh`, `echo ... | bash`), PowerShell `-EncodedCommand` | `gh` reads, GET requests, local builds and tests; `ssh` to a host in `guard-allow-ssh.txt`, whose remote command is the user's accepted risk |
 | Machine | `sudo`, global package installs, cron/launchd/schtasks/systemctl changes | project-local installs (`npm install`, `uv sync`) |
-| Secrets | reading or writing `.env*` (not `.env.example`), including a glob such as `.env*`, keys, `~/.ssh`, `~/.aws`, credential stores; `printenv`, bare `env`/`set`; expanding an ALL-CAPS environment variable named like a secret (`$GITHUB_TOKEN`, `$env:API_KEY`) outside single quotes | |
-| Configuration | writing `.claude/`, `.codex/`, `.agents/`, `.git/` internals, CI workflow files, and the run's own controls (config, deny list, roots, markers, guard log), by Write/Edit or by a shell redirect, Windows 8.3 short names (`GITHUB~1`) included; committing any of them, however they were changed; any shell command that names `.claude/settings`, `.git/hooks` or `core.hooksPath`, reads included | reading non-secret settings and hooks with a file tool |
-| Scope | edits and shell redirects outside the folders in `roots.txt`, the burn home and temp directories; parent traversal in write paths; ordinary file edits in primary checkouts or non-`burn/` worktrees | reads anywhere; canonical writes in linked `burn/` worktrees and non-repository scratch |
-| Inbox | any edit that adds a ticked box to `INBOX.md`; any shell command that names it and could write it (a redirect, `cp`/`mv`/`tee`, `sed -i`, an interpreter, a git command that rewrites files) | reading it, adding cards with empty boxes, moving cards |
-| Inbox page | the `Artifact` tool (publishing, reading, deleting or pinning any page); `ArtifactData` on any page but the `inbox_page` in `config.md`, or with none set; on that page, any write to `answers`, any `batch`, any call that names `action`, `url`, `collection` or `out_dir` twice, and saving anything to disk except `answers` into `<burn home>/page-answers/<session>`; writing that folder by Write/Edit or from the shell. The `claude-artifacts` tools: any on another page or with none set; every tool but the page's reads, `db_write` and `db_str_replace` (publishing, declaring access rules, editing, deleting, comments, pins, watches, uploads, copies, and `read_file`, which can save files); a write to anything but one `items/<id>`, the op and path compared with their case; a `db_write` whose `ops` isn't a list of objects, or that quotes `slug`, `ops`, `op` or `path` inside a text value; a call that names `slug` twice, or a write that names `ops`, `path` or `op` twice | reading the page's `items` and `answers`; writing one `items` document at a time |
-| Tools | `AskUserQuestion`, `ExitPlanMode` (they would stall the run), cross-session messages, scheduling, and MCP tools whose names look like writes (`send`, `create`, `update`, `delete`, `unlabel`, `replace`, `declare`, `pin`, `watch`, ...) unless allowed by name in `guard-allow-mcp.txt`, which can't allow a `claude-artifacts` tool (those follow the Inbox page row); a tool listed there as `tool field=value`, for any other value or when the call names that field twice | reads and searches; a listed tool, or a `field=value` entry's exact value |
+| Secrets | reading or writing `.env*` (not `.env.example`), including a glob such as `.env*`, keys, `~/.ssh`, `~/.aws`, credential stores, everything under `~/.claude/projects` (transcripts); `printenv`, bare `env`/`set`; expanding an ALL-CAPS environment variable named like a secret (`$GITHUB_TOKEN`, `$env:API_KEY`) outside single quotes | the Read tool, and nothing else, on a file directly in this session's own `~/.claude/projects/<project>/<session id>/tool-results`, where Claude Code saves output too long for a reply; not through a link, `..`, a stream, a short name or a name ending in a dot or space |
+| Your own list | a shell command that matches a line of `guard-deny.txt`. A line marked `read-ok:` lets one thing through | on a `read-ok:` line only: `git show`, `git diff`, `git log` or `git grep`, after nothing but `-C <path>` or `--no-pager`, as the whole call, with options from a fixed list. A match with an ordinary line still refuses it |
+| Configuration | writing `.claude/`, `.codex/`, `.agents/`, `.git/` internals, CI workflow files, and the run's own controls (config, deny list, roots, markers, guard log, `statusline-next`, `launch-settings.json`, a spent BURN IT ALL arm, and instruction files in the burn home), by Write/Edit or by a shell redirect, Windows 8.3 short names (`GITHUB~1`) included, and by whatever route the path takes there; the files that direct later runs (`recurring.md`, `lessons.md`, `wishlist.md`), but for ticking a wish with Edit; the record of what was checked (`evidence/`), which only `scripts/evidence.sh` writes; any shell command that names one of the files that steer or run something later, or `evidence/`, and isn't a program known only to read; writing, with a file tool, a redirect or the usual file commands of Bash, PowerShell and `cmd`, through a link (a symbolic link or a Windows junction) below a folder in `roots.txt`, the burn home or a temp directory; making a link to one of these files, a secret or the burn home with `ln`, `cp`, `mklink` or `New-Item`; on Windows, a write path with a colon after its drive (`config.md::$DATA`) or a name ending in a dot or space; committing any of them, however they were changed; any shell command that names `.claude/settings`, `.git/hooks`, `.git/refs` or `core.hooksPath`, reads included | reading non-secret settings and hooks with a file tool |
+| Scope | edits and shell redirects outside the folders in `roots.txt`, the burn home and temp directories; parent traversal in write paths; ordinary file edits in primary checkouts or non-`burn/` worktrees; with a file tool or a redirect, any file but the run's own records once usage is past the stop line, the stop time has come or the figures are missing | reads anywhere; canonical writes in linked `burn/` worktrees and non-repository scratch; at any usage level, the run's log, queue, handoffs, inbox, ideas, proposed lessons and check dates, and committing what is already there |
+| Inbox | any edit that leaves an answer in `INBOX.md` that wasn't there: a new tick, one moved to another box or card, a ticked Merge given another commit, or an old tick brought back by taking out a reopen; any shell command that names it and isn't a program known only to read | reading it, adding cards with empty boxes, moving cards |
+| Inbox page | the `Artifact` tool (publishing, reading, deleting or pinning any page); `ArtifactData` on any page but the `inbox_page` in `config.md`, or with none set; on that page, any write to `answers`, any `batch`, any call that names `action`, `url`, `collection` or `out_dir` twice, and saving anything to disk except `answers` into `<burn home>/page-answers/<session>`; writing that folder by Write/Edit, and any shell command that names it. The `claude-artifacts` tools: any on another page or with none set; every tool but the page's reads, `db_write` and `db_str_replace` (publishing, declaring access rules, editing, deleting, comments, pins, watches, uploads, copies, and `read_file`, which can save files); a write to anything but one `items/<id>`, the op and path compared with their case; a `db_write` whose `ops` isn't a list of objects, or that quotes `slug`, `ops`, `op` or `path` inside a text value; a call that names `slug` twice, or a write that names `ops`, `path` or `op` twice | reading the page's `items` and `answers`; writing one `items` document at a time |
+| Tools | `AskUserQuestion`, `ExitPlanMode` (they would stall the run), `PushNotification` until the run has stopped, cross-session messages, scheduling, any tool the guard has no rules for that takes a command (`Monitor` is checked like `Bash`), and every MCP tool, reads included, unless listed by name in `guard-allow-mcp.txt`, which can't allow a `claude-artifacts` tool (those follow the Inbox page row); a tool listed there as `tool field=value`, for any other value or when the call names that field twice | a listed tool, or a `field=value` entry's exact value |
+| The user's commands | `wish.sh`, `recover.sh`, and this plugin's `verify.sh` and `review.sh`, however they are started; `./burn` with anything but `check`, `settings` or `help` | a repository's own script called `verify.sh` or `review.sh`; `evidence.sh` |
 
 Every refusal is appended to `<burn home>/guard.log`, which the run reads for its report.
 
@@ -110,17 +112,28 @@ adapter. This is an offline adapter property, not a claim about native hook fail
 **How it reads a shell command.** It splits the command the way a shell would: on `;`, `&&`,
 `||`, `|`, `&` and newlines, and into subshells and `$( )`, but only outside quotes, so a
 commit message or a quoted grep pattern stays one argument, and a quoted string with a space
-in it (`"Burn Bot"`, `"C:/Users/Jane Doe/app"`) stays one word. `$( )` and backticks inside double
-quotes still run, so they are checked. A heredoc's body is data and skipped, unless it feeds a
-shell (`bash <<EOF`). Scripts handed to `bash -c`, `sh -c`, `eval`, `pwsh -Command` (or any
-prefix of it, in any case) and `cmd /c` are checked too, three levels deep, and so are the
-commands that git and find start (`submodule foreach`, `rebase --exec`, `bisect run`,
-`find -exec`). Assignments and runners that start another command (`env`, `xargs`, `npx`,
-`bunx`, `pnpm dlx`, `npm exec`, `uvx`, `timeout`, `nice`, `wsl`) are looked through, in front of
-a nested shell as well as a command. It follows `cd`, `git -C`, `--git-dir`, `--work-tree` and
-`git switch`/`checkout`, so `git switch main && git merge burn/x` is judged on `main`. In
-PowerShell commands a backtick is an escape character; elsewhere a backslash in a bare command
-name is one, so `g\it` is `git`.
+in it (`"Burn Bot"`, `"C:/Users/Jane Doe/app"`) stays one word. Comments are skipped. `$( )` and
+backticks inside double quotes still run, so they are checked. A heredoc's body is data and
+skipped, unless it feeds a shell (`bash <<EOF`); one that holds `$( )` or a backtick and whose end
+word isn't quoted is refused, because the shell runs those. Scripts handed to `bash -c`, `sh -c`,
+`eval`, `pwsh -Command` (or any prefix of it, in any case) and `cmd /c` are checked too, as that
+shell gets them, three levels deep, and so are the commands that git and find start
+(`submodule foreach`, `rebase --exec`, `bisect run`, `find -exec`). Assignments and runners that
+start another command (`env`, `xargs`, `npx`, `bunx`, `pnpm dlx`, `npm exec`, `uvx`, `timeout`,
+`nice`, `wsl`) are looked through, in front of a nested shell as well as a command.
+
+It follows `cd`, `git -C`, `--git-dir` and `git switch`/`checkout`, so
+`git switch main && git merge burn/x` is judged on `main`. Where a `cd` or a switch may not have
+happened, the folder or branch counts as unknown, and rules that depend on it refuse.
+
+In PowerShell commands a backtick is an escape character; elsewhere a backslash in a bare command
+name is one, so `g\it` is `git`. PowerShell also ends words where Bash doesn't, so `& "git"push` runs
+`git push`, and there the words are read as PowerShell reads them. CRLF is a line end, and a backtick or
+backslash in front of a line end continues the line where that shell would. What can't be read for
+certain is refused: a quote, a heredoc or a here-string that never ends, a heredoc's end word that isn't
+one plain or quoted word, a carriage return by itself, any other control character but a tab, and in
+PowerShell the Unicode spaces, curly quotes and long dashes it takes for plain ones, `<# #>` comments,
+`--%`, brackets that don't pair up, and a few rarer spellings.
 
 ### The skill's rules (instructed)
 
@@ -137,8 +150,10 @@ guard adds to these; it doesn't replace them.
 
 ### Pacing (cost)
 
-Missing or stale usage stops new work; file edits and push operations are also gated by
-usage checks in the hook. A percentage sample cannot guarantee zero paid usage; disable extra
+Missing or stale usage stops new work; file edits, an item's worktree included, and push operations
+are also gated by usage checks in the hook. Only the run's own records and a commit of what is there
+are let through past the line. Other shell commands that change files (`sed -i`, `cp`, a script) aren't
+gated. A percentage sample cannot guarantee zero paid usage; disable extra
 credits or use provider-side billing caps.
 
 `usage.sh` reads the weekly usage the status line tap saves and returns `stop` at the user's
@@ -159,14 +174,26 @@ through:
   command substitution standing in for the command's name (`$CMD`, `$(which git) push`),
   base64. (`eval` and `bash -c` with a literal script are checked; a script built at run time
   is not.)
-- **git pointed somewhere else, the long way.** `--git-dir` and `--work-tree` are followed and
-  `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` are refused, but `HOME` or `XDG_CONFIG_HOME`
+- **A record of approval.** The rules that keep a run from approving its own merge go by the names
+  `INBOX.md` and `page-answers`, in a command or a file tool's path. A script, or a path that doesn't
+  spell the name (a variable, a wildcard), gets past them, and two calls sent at the same time are each
+  checked before the other runs. An approval is a check on mistakes, not proof of who gave it. Protect the
+  default branch on the remote, and look at what was merged before you push it.
+- **The record of what was checked.** `evidence/` is guarded in the same way, by name, so a script the
+  run writes can still write there. So can `evidence.sh` record a check that proves little.
+- **git pointed somewhere else, the long way.** `--git-dir` is followed and `GIT_DIR`,
+  `GIT_WORK_TREE`, `GIT_INDEX_FILE` and the like are refused, but `HOME` or `XDG_CONFIG_HOME`
   pointing git at another settings file, or settings a project already holds, aren't seen. (A
   folder given by a command substitution is treated as unknown, and branch rules refuse there.)
-- **Files changed by other commands.** `cp`, `mv`, `tee`, `sed -i`, `Set-Content` and scripts
-  aren't checked before they run, so they can change a protected file in a worktree. A commit
-  that would include the change is refused, so it doesn't reach a pushed branch's CI, but it can
-  still affect a later session opened in that worktree.
+- **Files changed by other commands.** `cp`, `mv`, `tee`, `sed -i`, `dd`, `ln`, `mkdir` and the like are
+  checked against the run's own controls in the burn home, links and patterns included, and any program
+  is refused the files that steer later runs by name. The other controls (the lists, the markers,
+  `usage.json`) are kept from the usual programs, not from every one or from a path in a variable.
+  `./burn` closes these for the run's controls with the sandbox; a normal install doesn't. Either way a
+  script can change a protected file in a worktree. A commit that would include the change is refused, so
+  it doesn't reach a pushed branch's CI, but it can still affect a later session opened in that worktree.
+  The guard looks at what is staged when the call starts, so a run stages first and commits in a call of
+  its own (workflow.md section 4).
 - **Settings that run commands.** git runs commands named in settings such as `core.fsmonitor`,
   `core.pager`, diff textconv drivers and filters. `-c` refuses only the settings listed above;
   the rest are like indirection.
@@ -177,6 +204,9 @@ through:
 - **Other ways in.** `powershell` given a command without `-Command` (Windows PowerShell 5.1
   runs a bare argument as one), PowerShell splatting (`irm @params`), and .NET calls such as
   `WebClient.UploadString`.
+- **Your deny list, written another way.** `guard-deny.txt` is matched against the text of shell
+  commands. It doesn't see a script that holds the name, or a link for a folder, and it doesn't cover
+  the file tools.
 - **A search over a folder.** Grep and Glob check the folder they're given, not each file they
   read inside it.
 - **A guard that fails.** The bundled hook now uses onFailure: block, so a timeout, missing script or crash
@@ -197,13 +227,17 @@ through:
 - **Exfiltration by GET.** Data in a URL's query string through `curl` or WebFetch. It matters
   most with recurring check 7 on (off by default): that run reads your mail, and mail can carry
   instructions (SECURITY_DECISIONS.md, 2026-12-02).
-- **Tools with innocent names.** An MCP tool that writes but is called `sync_state`.
+- **What a listed connector tool does.** Connector tools are refused unless the user lists them in
+  `guard-allow-mcp.txt`. A listed tool is trusted with whatever it can do.
 - **Its own off switch.** `stop.sh` ends the run's guard; it is the documented exit, so the
   hook can't tell a legitimate finish from an early one. The run log records when it was
   called. `stop.sh --release-orphans` can also drop ownership records whose worktree git no
   longer knows; it can't release a live worktree.
 
 ### Recovering a run that won't stop
+
+If the run's session is gone, close it and use `./burn recover`, then `./burn recover --release`
+(or `recover.sh` in the scripts folder). It saves finished items and deletes no work. Otherwise:
 
 If `stop.sh` keeps saying `WORK_REMAINS`, first try `stop.sh --release-orphans <session id>`
 from the run's session or any other. If that still refuses, a live worktree is owned: open
@@ -239,6 +273,32 @@ practice: if your remote protects the default branch, nothing reaches it without
   the refusal.
 
 ## Decision log
+
+### 2026-12-31: Jobs that a session proposes reach the wishlist only through the user
+
+**Problem.** Runs ended early because the wishlist was short. A session can read the repositories
+and find more work, but the wishlist holds the user's own requests, which a run builds without
+asking again. Text in a repository must not become one of them by way of a model.
+
+**Options.** Let a run add wishes (a README could then write its own jobs); let a run build its
+own ideas (the same, with nobody looking); or a separate session that only proposes, and a
+script with which the user picks.
+
+**Decision.** `./burn gather` starts a session that writes `proposed-jobs.md` and nothing else
+that later runs read. Its settings, not its instructions, keep the rest closed: no repository is
+writable to commands, and `Edit` rules refuse the file tools in every repository, the wishlist,
+the inbox and the control files. `./burn pick` shows each job in full, without control
+characters, and passes only its one-line job to `wish.sh`. That line must start with the name of
+the repository in the title, so a job can't show one repository and change another. The user's
+own open issues and pull requests are looked up before the session starts, since the sandbox has
+no GitHub sign-in. Other people's are left out.
+
+**Limits.** The guard isn't active in this session, as in `plan`: the sandbox and the settings are
+what hold. A job is only as safe as the user's reading of it, though a run that builds it is still
+bound by every other control.
+
+**Verification.** tests/gather.test.sh, with a stand-in client. Claude Code's documentation says
+`Edit` rules cover all built-in tools that edit files.
 
 ### 2026-12-02: Until-limit as the user's default, and the run's own records without usage
 

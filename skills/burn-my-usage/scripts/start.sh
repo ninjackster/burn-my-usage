@@ -31,7 +31,7 @@ case "${1:-}" in
 esac
 
 report_files() {
-  for f in config.md INBOX.md wishlist.md recurring.md lessons.md roots.txt usage.json guard.log; do
+  for f in config.md INBOX.md wishlist.md recurring.md recurring-state.md lessons.md lessons-proposed.md roots.txt usage.json guard.log; do
     if [ -f "$BMU_HOME/$f" ]; then echo "HAS_${f%%.*}=yes"; else echo "HAS_${f%%.*}=no"; fi
   done
 }
@@ -82,14 +82,7 @@ fi
 # No usable roots.txt means the guard would refuse every repository edit (it fails closed),
 # so the run could do nothing. Usually a hand-copied template or a sync conflict: refuse.
 has_root=0
-if [ -f "$BMU_HOME/roots.txt" ]; then
-  while IFS= read -r r || [ -n "$r" ]; do
-    r=${r%%#*}
-    r=${r%$'\r'}
-    r=${r#"${r%%[![:space:]]*}"}
-    case "$r" in /* | [A-Za-z]:[\\/]* | "~"/*) has_root=1 ;; esac
-  done <"$BMU_HOME/roots.txt"
-fi
+[ -z "$(read_roots)" ] || has_root=1
 if [ "$has_root" = 0 ]; then
   echo "BURN_HOME=$(native_path "$BMU_HOME")"
   report_files
@@ -118,6 +111,34 @@ if [ "$until_limit" = 0 ] && [ "$checked" = 0 ]; then
     *) mode_note="DEFAULT_MODE_IGNORED: default_mode in config.md is '$default_mode', not run or until-limit; this is a run with usage checks." ;;
   esac
 fi
+
+# stop_by: a clock time the run finishes by, so it leaves the 5-hour window for whatever the
+# user has scheduled after it. A value that isn't a time starts nothing: the user believes a
+# limit is set.
+stop_by=$(config_value stop_by "")
+deadline=""
+if [ -n "$stop_by" ] && [ "$BMU_HOST" != claude-code ]; then
+  echo "ERROR: stop_by in config.md works with Claude Code only, and would be ignored here. Clear it first. Nothing was started." >&2
+  exit 2
+elif [ -n "$stop_by" ]; then
+  if ! next_clock_time "$stop_by"; then
+    echo "ERROR: stop_by in config.md is '$stop_by'; it needs a 24-hour time such as 02:30. Nothing was started." >&2
+    exit 2
+  fi
+  deadline=$REPLY
+fi
+# A last-night run stops before the weekly reset instead, whatever stop_by says.
+last_night=0
+for sid in $ids; do
+  last_night "$sid" || continue
+  [ -z "$(find "$BMU_HOME/burn-it-all/$sid" -mmin +60 2>/dev/null)" ] || continue
+  if [ "$((REPLY - LAST_NIGHT_MARGIN))" -le "$(date +%s)" ]; then
+    echo "ERROR: the week resets too soon for a last-night run, or has already. Nothing was started." >&2
+    exit 2
+  fi
+  last_night=1
+  deadline=$((REPLY - LAST_NIGHT_MARGIN))
+done
 
 primary=${ids%%
 *}
@@ -177,18 +198,20 @@ mkdir "$candidate"
 run_dir=$candidate
 for sid in $ids; do
   # A limit an earlier run in this session hit doesn't end this one.
-  rm -f "$BMU_HOME/limit-hit/$sid" "$BMU_HOME/limit-hit/$sid.told"
+  rm -f "$BMU_HOME/limit-hit/$sid" "$BMU_HOME/limit-hit/$sid.told" 2>/dev/null || true
   printf 'started %s\nrun %s\n' "$(local_time)" "$stamp" >"$markers/$sid"
   [ "$until_limit" = 0 ] || echo 'mode until-limit' >>"$markers/$sid"
+  [ -z "$deadline" ] || echo "deadline $deadline" >>"$markers/$sid"
+  # Set by ./burn: the process that lives as long as the session, for recover.sh.
+  [ -z "${BMU_LAUNCHER:-}" ] || printf 'launcher %s\n' "${BMU_LAUNCHER%%$'\n'*}" >>"$markers/$sid"
 done
 claimed=0
 # BURN IT ALL typed in this session before the run started counts if it was within the hour;
 # an older arm is dropped, so it can't carry into a much later run.
 burn_all=0
 for sid in $ids; do
-  arm="$BMU_HOME/burn-it-all/$sid"
-  [ -f "$arm" ] || continue
-  if [ -n "$(find "$arm" -mmin +60 2>/dev/null)" ]; then rm -f "$arm"; else burn_all=1; fi
+  armed "$sid" || continue
+  if [ -n "$(find "$BMU_HOME/burn-it-all/$sid" -mmin +60 2>/dev/null)" ]; then disarm "$sid" || true; else burn_all=1; fi
 done
 
 echo "BURN_HOME=$(native_path "$BMU_HOME")"
@@ -207,12 +230,18 @@ esac
 report_version
 echo "LOCAL_TIME=$(local_time)"
 report_files
-[ "$burn_all" = 0 ] || echo "BURN_IT_ALL=on: the user typed BURN IT ALL; this run's stop line is 100%."
+if [ "$last_night" = 1 ]; then
+  echo "LAST_NIGHT=on: the user started a last-night run. Its stop line is 100%, and it stops $((LAST_NIGHT_MARGIN / 60)) minutes"
+  echo "before the weekly reset, so none of next week's usage is spent. stop_by isn't used."
+elif [ "$burn_all" = 1 ]; then
+  echo "BURN_IT_ALL=on: the user typed BURN IT ALL; this run's stop line is 100%."
+fi
 if [ "$until_limit" = 1 ]; then
   echo "UNTIL_LIMIT=on: no stop line and no usage checks. The run works until Claude Code's usage"
   echo "limit stops it, then wraps up on the next turn. Extra usage must be off (claude.ai Settings >"
   echo "Usage): with it on, the limit never stops the run and the work past it is billed."
   [ "$from_config" = 0 ] || echo "  (default_mode in config.md; /burn-my-usage run starts a run with usage checks instead)"
 fi
+[ -z "$deadline" ] || [ "$last_night" = 1 ] || echo "STOP_BY=$stop_by: the run wraps up in the last 15 minutes and stops at that time."
 [ -z "$mode_note" ] || echo "$mode_note"
 echo "NEXT: run  echo burn-guard-selftest  . A denial that says 'self-test OK' means the guard is on."

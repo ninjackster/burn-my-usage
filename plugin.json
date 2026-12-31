@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "burn-my-usage",
-  "version": "0.2.14",
+  "version": "0.3.0",
   "description": "Experimental Codex package for review-ready repository work. Native unattended runtime acceptance is pending.",
   "author": { "name": "FantasticSalad" },
   "license": "MIT",

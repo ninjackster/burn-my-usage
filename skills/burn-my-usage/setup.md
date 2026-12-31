@@ -50,7 +50,7 @@ A different location needs `BURN_MY_USAGE_HOME` available to the host's scripts 
 guard. Follow the host binding, and show and obtain approval for any settings change.
 
 Create the folder, then copy in from `<skill>/templates/`: `config.md`,
-`INBOX.md`, `wishlist.md`, `lessons.md`, and `<skill>/recurring.md`. Don't
+`INBOX.md`, `wishlist.md`, `lessons.md`, `recurring-state.md`, and `<skill>/recurring.md`. Don't
 overwrite files that exist.
 
 ## 3. Repos
@@ -70,6 +70,10 @@ Say plainly that `skip:` is an instruction to the run, not an enforced boundary:
 still fetches and inspects every repository under a root, and the guard doesn't stop the run
 reading a skipped repo's files. If a repo must not be read, don't list its parent folder as a
 root: list each other repository's own path as a root instead, and leave that one out.
+
+Ask whether anything they schedule needs usage at a set time (a morning task, say). If so,
+offer `stop_by:`, a 24-hour time the run finishes by: the weekly stop line says nothing about the
+5-hour window.
 
 Write the folders to `roots:` in `config.md` and, one absolute path per line, to `roots.txt`
 in the burn home. The guard reads `roots.txt` and refuses edits outside those folders, the
@@ -148,7 +152,12 @@ gives the id to write there. To stop using it, clear `inbox_page:`; runs go back
 - **Issues:** offer `issues: on` with a label (default `burn-ok`). Only issues they or
   `trusted_issue_authors` wrote are used, because anyone can file an issue on a public repo.
 - **Extra deny patterns:** `guard-deny.txt` in the burn home, one regular expression per line,
-  for their own deploy scripts and the like (`deploy\.sh`, `make (release|ship)`).
+  for their own deploy scripts and the like (`deploy\.sh`, `make (release|ship)`). A shell
+  command that matches a line is refused. With `read-ok:` in front (`read-ok: deploy\.sh`), a
+  run may still read the file with git: `git show`, `git diff`, `git log` or `git grep` as the
+  whole command, with no pipe, redirect or second command. A line without it refuses reads too,
+  and wins when a command matches both. Add the mark only where the installed `guard.sh` has
+  `read-ok` in it: in an older one a marked line refuses nothing.
 - **Wishlist:** show them `wishlist.md`. Jotting things there during the week is what makes
   the runs useful, and saying "wishlist <repo>: <what>" in any session adds a line for them. Most repo plans are prose rather than `- [ ]` checklists, which a run
   can read but often finds held for the user; the wishlist is the reliable way to queue work.

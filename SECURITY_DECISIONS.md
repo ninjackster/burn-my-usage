@@ -2,6 +2,139 @@
 
 The runtime and guard decision log remains in [SECURITY.md](SECURITY.md).
 
+## 2026-12-30: the guard's fixes from upstream, usage checks on an item's files, and a record of checks
+
+**Problem.** This fork's guard was cut from 0.2.14's. Three faults were reproduced on it. A commit message
+of 120 lines took it 62 seconds in macOS's bash 3.2, and its hook has 15. A file written through a link in
+a repository landed outside the folders in `roots.txt`. After `cd <worktree> | cat; git commit`, it judged
+the commit by the worktree, while the shell commits in the original checkout. Recurring check 2 told a run
+to search for credentials with `git grep`, which prints them. `Monitor`, which runs shell commands, wasn't
+checked at all. And since worktrees are in the burn home, whose files needed no usage check, one long item
+could be edited past `stop_at` and `stop_by`.
+**Options.** (a) Port each fix by itself. (b) Take upstream's guard and put this fork's rules back on it.
+**Chosen: (b),** since the fixes build on each other. From upstream: bf59549 (0.2.15: `secret-scan.sh`,
+branches and folders that can't be known, one approval for one commit), 0359286 (0.2.16), 911b51e (0.3.0:
+PowerShell's words, `Monitor`), 0d5d894 (0.3.1: links) and 83da88c (0.3.2: speed). Where both had a rule,
+the stricter one stays: every connector tool is refused unless listed, `recurring.md` is the user's to the last word
+(dates go in `recurring-state.md`), no write goes through a link, and paths are also resolved, for a link or a
+second spelling outside the folders a run may write in. Left out, with the guard's rules for them: BURN THE WEEK, the user's own
+jobs, landing scripts, ideas built without a yes, stacked items, the new inbox page and the hook that saves
+its answers.
+- **An approval is for one commit.** A Merge tick counts only for the commit its card names (`tip:`), and
+  an answer on the inbox page for 15 minutes after it is read. A card without a `tip` approves nothing, so
+  one written before this change has to be reopened with it.
+- **An item's files need usage.** A file edit in any linked worktree is checked like a push. The run's log, queue,
+  handoffs, inbox, ideas, proposed lessons and check dates aren't, nor is a commit, so a run
+  past its line can still save what it has.
+- **The record of what was checked** (`evidence/`) is written by `scripts/evidence.sh` alone, and `verify.sh`,
+  `review.sh` and `./burn verify`, `review` and `report` are the user's. The two scripts count only in this
+  plugin's folder, since a repository may well have its own `verify.sh`.
+**Cost.** An edit in a worktree takes one more usage check, about 15 ms more in all on the machine
+it was measured on. On Codex that check asks the service each time. A link to a run control is now refused as
+well, and so is a program the guard doesn't know to read (`awk`, `python3`) when it is given
+`recurring.md`, `lessons.md` or `wishlist.md`.
+**Still open.** The guard goes by names, so a script the run writes gets past all of this. Past the stop line, `sed -i`,
+`cp` or a script can still change a worktree. A burn home set up earlier keeps its own copy of
+`recurring.md`, with the old check 2, until the user replaces that section; the workflow tells a run not to follow it.
+A command of many hundreds of lines can still run out of time.
+**Checked.** Upstream's suites for what was taken (`guard-speed`, `guard-gaps`, `guard-reads`, `guard-ps-words`,
+`guard-controls`, `secret-scan` and the additions to four others), and `guard-run-files.test.sh` for the rules above, whose
+refusals fail on this fork's earlier guard or on upstream's. About a hundred ordinary commands of a run were judged by the old and
+the new guard, and what the new one refused of them is what **Cost** names. Not checked: Windows, a real gitleaks, and a live run.
+
+## 2026-12-21: a per-session launcher with a sandbox
+
+**Problem.** Installed, the guard is a fail-closed hook on every tool call of every session, so a
+fault in it stops unrelated work, scheduled tasks included. And the guard reads commands: a
+program the run writes and starts can write anywhere the user can.
+**Options.** (a) Leave both as documented limits. (b) Ask users to run in a container. (c) Load the
+plugin for one session, with Claude Code's own sandbox, network list and connector switch.
+**Chosen: (c).** `./burn` passes everything on the command line. Commands may write to the burn
+home and to each repository's `.git`, minus its hooks and the files that steer a run, and reach the
+hosts in `allowed_hosts`. No retry outside the sandbox, and no session if it can't start. The
+user's own settings, hooks and plugins stay out unless `user_settings: yes`.
+**Still open.** Claude Code's file tools and WebSearch run outside the sandbox; the guard and auto
+mode cover those. Commands can still read most files, so with an allowed host a program could send
+data out. A program can also change `active/`, `owned/` and `run.lock` (so end the guard, or move the
+`stop_by` deadline), since `start.sh` and `stop.sh` must be able to.
+Claude Code's documentation says the sandbox isn't a security boundary.
+**Checked.** `launcher.test.sh`: the settings and flags, and on macOS a whole item under the same
+write limits through `sandbox-exec`. That run showed a heredoc in `stop.sh` failing in silence
+under a sandbox, now replaced.
+
+## 2026-12-21: connector tools are refused unless listed
+
+**Problem.** The guard refused a connector tool when a word in its name was on a list of verbs.
+Hyphenated names (`create-pages`) never matched, nor did verbs nobody had listed (`buy_domain`,
+`request_promote`). Reads passed, and can bring in private data or a stranger's instructions.
+**Options.** (a) Split on hyphens and add verbs. (b) Refuse all but the tools the user lists.
+**Chosen: (b).** A list of bad names is never finished. Recurring check 7 needs its search and read
+tools listed; everything else a run does needs no connector.
+**Checked.** `guard.test.sh`: nine names the old rule let through, and reads before and after listing.
+
+## 2026-12-21: files that steer later runs are the user's
+
+**Problem.** A run could edit `recurring.md` (and switch on the mail check), `wishlist.md` and
+`lessons.md`, so text that misled one run could direct the next. `statusline-next` was worse: the
+status line runs its contents as a command, outside every hook. `sed -i`, `dd` and `ln` could also
+change files the guard already protected.
+**Chosen.** All are run controls now. A run records dates in `recurring-state.md`, proposes lessons
+in `lessons-proposed.md`, and may only tick a wish. The three commands join the ones whose targets
+are checked, and targets are followed through links, since a link to the burn home got past every
+comparison by name. So are the instruction files a session started there would load.
+**Still open.** `ideas.md` and the inbox are the run's to write; nothing in them is acted on until
+the user answers.
+**Checked.** `run-controls.test.sh`: each file against six ways of writing it.
+
+## 2026-12-30: test results the user can check, and answering cards from the terminal
+
+**Problem.** What a card says about a branch's tests is the run's own prose. And a Merge tick was
+made by hand in a text file, with nothing tying it to the commit the user had read about.
+**Chosen.** `evidence.sh` runs a repository's own test command on an item's commit and keeps the
+output. It takes no command from the run, because the guard would not see what was in it.
+`./burn verify` is the user's: it runs the tests again in a fresh copy, then on the old code, where
+they should fail. It runs code the run wrote, so on macOS that code writes only to a temporary
+folder and reaches no network; packages are installed first, without their scripts. Elsewhere it
+refuses unless told `--unsandboxed`. `./burn review` ticks boxes for the user, refuses Merge when
+the branch has moved since its card, notes the approved commit, and keeps the reason for a Bin in
+lessons.md. It merges and deletes nothing.
+**Still open.** A program the run starts could write a file in `evidence/`, as it can in `active/`.
+`verify` doesn't read those files before testing, so its own result is the one to trust. Its tests
+can read files on this computer; without a network they can't send them.
+**Checked.** `review.test.sh`. Its network check failed on the first version, which allowed any
+outgoing connection.
+
+## 2026-12-22: a last-night run
+
+**Problem.** Using what is left before the weekly reset took BURN IT ALL plus a hand-set `stop_by`.
+With the wrong time, a run went on past the reset at a 100% line and spent the new week.
+**Chosen.** `./burn run --last-night`, refused outside the 24 hours before the reset. The launcher
+picks the session's id and arms that id only, with the reset time in the arm. The guard and the
+sandbox already keep a run from writing arms, so it can neither start this for itself nor move the
+time. The run stops 15 minutes before the reset, or as soon as usage data shows a new week.
+**Still open.** It relies on extra usage being off, as BURN IT ALL does. A 5-hour window that reads
+100% while the run is still working ends the run, so that nothing is billed.
+**Checked.** `run-controls.test.sh` and `launcher.test.sh`.
+
+## 2026-12-21: a time to stop by, and the 5-hour reset
+
+**Problem.** The stop line covers the week only, so an overnight run could leave nothing in the
+5-hour window for a morning task. A sample taken before that window reset also read as unknown,
+which ends a run.
+**Chosen.** `stop_by` sets a deadline when the run starts, kept in the run's marker, which the
+guard won't let it edit. A value that isn't a time refuses the start. After a 5-hour reset the weekly figure, still
+under an hour old, decides.
+**Checked.** `run-controls.test.sh`, in both run modes.
+
+## 2026-12-21: recovering a run that died
+
+**Problem.** Only a run's own session can stop it, so a crash meant deleting state by hand.
+**Chosen.** `recover.sh`, for the user. It shows what is there, and with `--release` saves clean
+items as a normal finish does and leaves everything else in place, ignored files included. A run
+started with `./burn` records its process and is refused while that lives; for any other run the
+user confirms with `--closed`. The guard refuses it in a run.
+**Checked.** `run-controls.test.sh`: a clean item, one with unsaved work, and the next start.
+
 ## 2026-12-12: "wishlist X" adds a line for the next run
 
 Problem: queuing work meant opening `wishlist.md` in the burn home and writing a line by hand,
