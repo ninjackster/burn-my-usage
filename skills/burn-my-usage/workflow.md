@@ -94,8 +94,8 @@ the user to run `/burn-my-usage setup` and stop.
 
 **Hard stops.** End the run (section 7, with a note at the top of the run log) if: a repo's
 history looks rolled back or DIVERGED and you can't tell why, a test suite breaks and you
-can't tell why, you find a live secret in a tracked file (report the file and line, never the
-value), or you see signs of compromise.
+can't tell why, or you see signs of compromise. **A likely live secret stops work in its repo,**
+not the run: report the file and line, never the value, and carry on with the other repos.
 
 ## 1. Start
 
@@ -130,7 +130,9 @@ value), or you see signs of compromise.
    before the main queue. Record each one there, creating the file from
    [the template](templates/recurring-state.md) if it's missing. A home set up by an older
    version has its dates in `recurring.md`: use those once. `recurring.md` is the user's, and
-   the guard refuses changes to it.
+   the guard refuses changes to it. If its check 2 still says to search with `git grep`, do that
+   check as the shipped recurring.md has it, since that search prints the secrets it finds, and
+   add one job card asking the user to replace the section.
 8. Write one line to the user saying what you are about to do. They may read it from their
    phone.
 
