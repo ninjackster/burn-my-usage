@@ -47,6 +47,10 @@ Read the mode supplied by the host:
   then section 1 steps 3, 5 (with `--no-fetch`, so nothing in a repo changes) and 6, read the inbox without acting on it, build the queue
   (section 2), write it to `<burn home>/runs/plan-<yyyy-mm-dd>.md`, show it, and stop. No
   marker, no branches, no edits to any repo or to the inbox.
+- `gather [<repo>...]`: look for jobs and propose them, building nothing: follow
+  [gather.md](gather.md) and nothing else here but section 0. Only `./burn gather` starts it,
+  since the launcher is what makes the repositories read-only. Without `gather-facts.md` in the
+  burn home, tell the user to start it that way, and stop.
 - `inbox`: `start.sh --paths`, then process the user's answers ([inbox.md](inbox.md),
   "Process"), bookkeeping only. Merges and fixes that answers unblock wait for the next run.
   Report counts and stop.

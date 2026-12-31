@@ -32,6 +32,8 @@ cd burn-my-usage
 ./burn init ~/code/app ~/code/api   # repositories a run may work in
 ./burn check                        # what's missing, if anything
 ./burn wish "app: test the CSV export. Done when it covers commas."
+./burn gather                       # or have it read your repositories and propose jobs
+./burn pick                         # choose which of those go on the wishlist
 ./burn plan                         # look first
 ./burn run                          # then leave the window open
 ./burn run --last-night             # in the last 24 hours of your week: use what's left
@@ -44,6 +46,10 @@ cd burn-my-usage
 in `~/.burn-my-usage/config.md`. The first launch asks you to trust the burn home folder; the
 status line, and so the usage figures, need that. Everything below still applies, and installing
 the plugin the usual way still works, without the sandbox and the per-session limits.
+
+`gather` uses some of your limit and changes nothing in your repositories: they are read-only for
+that session. Each job it proposes names the file and line that led to it. None reaches the wishlist
+until you add it with `pick`, and what you drop isn't proposed again.
 
 `--last-night` raises the stop line to 100% for that run and stops 15 minutes before your week
 resets, so it doesn't start on the next one. It ignores `stop_by`, and it still stops when the work

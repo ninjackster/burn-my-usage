@@ -274,6 +274,32 @@ practice: if your remote protects the default branch, nothing reaches it without
 
 ## Decision log
 
+### 2026-12-31: Jobs that a session proposes reach the wishlist only through the user
+
+**Problem.** Runs ended early because the wishlist was short. A session can read the repositories
+and find more work, but the wishlist holds the user's own requests, which a run builds without
+asking again. Text in a repository must not become one of them by way of a model.
+
+**Options.** Let a run add wishes (a README could then write its own jobs); let a run build its
+own ideas (the same, with nobody looking); or a separate session that only proposes, and a
+script with which the user picks.
+
+**Decision.** `./burn gather` starts a session that writes `proposed-jobs.md` and nothing else
+that later runs read. Its settings, not its instructions, keep the rest closed: no repository is
+writable to commands, and `Edit` rules refuse the file tools in every repository, the wishlist,
+the inbox and the control files. `./burn pick` shows each job in full, without control
+characters, and passes only its one-line job to `wish.sh`. That line must start with the name of
+the repository in the title, so a job can't show one repository and change another. The user's
+own open issues and pull requests are looked up before the session starts, since the sandbox has
+no GitHub sign-in. Other people's are left out.
+
+**Limits.** The guard isn't active in this session, as in `plan`: the sandbox and the settings are
+what hold. A job is only as safe as the user's reading of it, though a run that builds it is still
+bound by every other control.
+
+**Verification.** tests/gather.test.sh, with a stand-in client. Claude Code's documentation says
+`Edit` rules cover all built-in tools that edit files.
+
 ### 2026-12-02: Until-limit as the user's default, and the run's own records without usage
 
 **Problem.** Some users start nearly every run with plenty of usage left and never want the

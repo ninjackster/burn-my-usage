@@ -12,6 +12,8 @@
 #   ./burn verify [<repo>]    run waiting branches' tests again, in a fresh copy
 #   ./burn inbox | status     process your answers, or see where things stand
 #   ./burn wish "<repo>: <what>. Done when <check>."
+#   ./burn gather [<repo>...] read the repositories and propose jobs; changes nothing in them
+#   ./burn pick [<repo>]      choose from the proposed jobs; what you add goes on the wishlist
 #   ./burn lessons            approve or drop what runs want to remember
 #   ./burn recover [--release]  after a run died: see what it left, then free the lock
 #   ./burn settings           print the settings a session gets
@@ -70,7 +72,7 @@ synced() { # is the path in a folder a cloud client syncs?
 controls() {
   local f
   for f in config.md roots.txt guard-deny.txt guard-allow-mcp.txt guard-allow-ssh.txt recurring.md \
-    lessons.md wishlist.md statusline-next launch-settings.json usage.json usage bin guard.log \
+    lessons.md wishlist.md proposed-jobs.md jobs-dropped.md gather-facts.md statusline-next launch-settings.json usage.json usage bin guard.log \
     burn-it-all limit-hit page-answers .claude CLAUDE.md CLAUDE.local.md AGENTS.md .mcp.json; do
     printf '%s\n' "$BMU_HOME/$f"
   done
@@ -100,7 +102,7 @@ git_controls() {
   done
 }
 
-settings() {
+settings() { # mode
   local r git deny='mcp__*' hosts
   [ "$(config_value web_fetch no)" = yes ] || deny="$deny"$'\n'WebFetch
   # A line left blank means no hosts, not the default ones.
@@ -112,6 +114,11 @@ settings() {
   # A worktree's commits land in its repository's .git folder. That is all a command may write
   # there: the checkout itself stays read-only.
   git=$(repos | while IFS= read -r r; do git_dir "$r"; done)
+  if [ "${1:-}" = gather ]; then
+    # Looking for jobs changes no repository, and only the user changes these files.
+    git=""
+    deny="$deny"$'\n'$({ repos | sed 's|$|/**|'; controls | grep -v '/proposed-jobs\.md$'; printf '%s\n' "$BMU_HOME/INBOX.md"; } | sed 's|.*|Edit(/&)|')
+  fi
   cat <<EOF
 {
   "statusLine": { "type": "command", "command": $(json "bash \"$scripts/usage-tap.sh\"") },
@@ -125,8 +132,8 @@ settings() {
     "failIfUnavailable": true,
     "allowUnsandboxedCommands": false,
     "filesystem": {
-      "allowWrite": $({ printf '%s\n' "$git"; extra_write; } | json_list),
-      "denyWrite": $({ controls; repos | while IFS= read -r r; do git_controls "$r"; done; } | json_list)
+      "allowWrite": $({ printf '%s\n' "$git"; [ "${1:-}" = gather ] || extra_write; } | json_list),
+      "denyWrite": $({ controls; [ "${1:-}" != gather ] || printf '%s\n' "$BMU_HOME/INBOX.md"; repos | while IFS= read -r r; do git_controls "$r"; done; } | json_list)
     },
     "network": {
       "strictAllowlist": true,
@@ -141,6 +148,32 @@ EOF
 wishes() {
   [ -f "$BMU_HOME/wishlist.md" ] || { echo 0; return 0; }
   awk '/^## Items/ { n = 0; next } /^[-*+] \[ \] / { n++ } END { print n + 0 }' "$BMU_HOME/wishlist.md"
+}
+
+proposed() { # jobs that wait for burn pick
+  [ -f "$BMU_HOME/proposed-jobs.md" ] || { echo 0; return 0; }
+  grep -c '^### ' "$BMU_HOME/proposed-jobs.md"
+}
+
+# What a session can't look up itself, since the sandbox has no GitHub sign-in: what waits in each
+# repository, and the user's own open issues and pull requests. Other people's are left out:
+# anyone can write one.
+gather_facts() {
+  local r b w m
+  m=$(config_value max_open_branches 3)
+  echo "# Facts for burn gather, $(date '+%Y-%m-%d %H:%M')"
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    b=$(waiting "$r")
+    w=$(printf '%s' "$b" | grep -c .)
+    printf '\n## %s\n\n%s\n\nWaiting burn branches: %s (a run starts no new one at %s)\n' "${r##*/}" "$r" "$w" "$m"
+    [ -z "$b" ] || printf '%s\n' "$b" | sed 's/^/- /'
+    command -v gh >/dev/null 2>&1 || continue
+    printf '\nYour open issues:\n'
+    (cd "$r" && gh issue list --author @me --limit 30 --json number,title --jq '.[] | "- #\(.number) \(.title)"' 2>/dev/null) | plain
+    printf '\nYour open pull requests:\n'
+    (cd "$r" && gh pr list --author @me --limit 30 --json number,title,headRefName --jq '.[] | "- #\(.number) \(.title) (\(.headRefName))"' 2>/dev/null) | plain
+  done < <(repos)
 }
 
 on_battery() { # is this computer running on its battery? "no" when that can't be told
@@ -267,7 +300,9 @@ check() {
 
   n=$(wishes)
   if [ "$n" -gt 0 ]; then ok "unticked wishes: $n"
-  else warn "your wishlist is empty: a run does its routine checks and what the repositories' own plans list. To add a job: burn wish"; fi
+  else warn "your wishlist is empty: a run does its routine checks and what the repositories' own plans list. To add a job: burn wish, or burn gather to look for some"; fi
+  n=$(proposed)
+  [ "$n" = 0 ] || warn "proposed jobs waiting for you: $n. To choose: burn pick"
   if on_battery; then warn "on battery power: plug in and keep the lid open, or the computer can sleep in the middle of a run"; fi
 
   if [ -d "$BMU_HOME/run.lock" ]; then
@@ -325,6 +360,7 @@ report() {
   done < <(repos)
   [ "$any" = 1 ] || echo "  none"
   [ ! -s "$BMU_HOME/lessons-proposed.md" ] || printf '\nLessons wait for you: burn lessons\n'
+  [ "$(proposed)" = 0 ] || printf '\nProposed jobs wait for you: %s. To choose: burn pick\n' "$(proposed)"
 }
 
 lessons() {
@@ -344,13 +380,20 @@ lessons() {
   esac
 }
 
-launch() { # mode
-  local prompt mode=$1 file="$BMU_HOME/launch-settings.json" note model args sid
+launch() { # mode, and for gather the repositories to read
+  local prompt mode=$1 file="$BMU_HOME/launch-settings.json" note model args sid r
+  shift
+  for r in "$@"; do repo_named "$r" >/dev/null || die "$r isn't one of your repositories (use its folder name)" 2; done
+  [ "$mode" != gather ] || [ ! -d "$BMU_HOME/run.lock" ] || die "a run is active; look for jobs when it has finished"
   check "$mode" || die "fix the lines marked FIX first"
-  settings >"$file.new" && mv -f "$file.new" "$file" || die "cannot write $file"
+  if [ "$mode" = gather ]; then
+    gather_facts >"$BMU_HOME/gather-facts.md" || die "cannot write $BMU_HOME/gather-facts.md"
+    [ -e "$BMU_HOME/proposed-jobs.md" ] || printf '# Proposed jobs\n' >"$BMU_HOME/proposed-jobs.md"
+  fi
+  settings "$mode" >"$file.new" && mv -f "$file.new" "$file" || die "cannot write $file"
   case "$mode" in
     run) prompt="/goal Run /burn-my-usage:burn-my-usage run to the end. Done when its final report is written and stop.sh has printed STOPPED." ;;
-    *) prompt="/burn-my-usage:burn-my-usage $mode" ;;
+    *) prompt="/burn-my-usage:burn-my-usage $mode${*:+ $*}" ;;
   esac
   note="This session was started by the burn launcher, for Burn My Usage only. The user's general instructions about other work don't apply to it: save nothing to notes, wikis, memory or the clipboard, send nothing, and open no pull requests. Connectors are off and shell commands are sandboxed. A refusal by either is final: note it and move on."
   # The folder it starts in is the one folder commands may write to, so it is the burn home.
@@ -396,6 +439,8 @@ case "$cmd" in
   init) init "$@" ;;
   check) check ;;
   plan | run | inbox | status) launch "$cmd" ;;
+  gather) launch gather "$@" ;;
+  pick) bash "$scripts/pick.sh" "$@" ;;
   wish) bash "$scripts/wish.sh" "$*" ;;
   report) report ;;
   review) bash "$scripts/review.sh" "$@" ;;
@@ -403,5 +448,5 @@ case "$cmd" in
   lessons) lessons ;;
   recover) bash "$scripts/recover.sh" "$@" ;;
   settings) settings ;;
-  *) sed -n '4,17p' "$self" | sed 's/^# \{0,1\}//'; [ "$cmd" = help ] || exit 2 ;;
+  *) sed -n '4,19p' "$self" | sed 's/^# \{0,1\}//'; [ "$cmd" = help ] || exit 2 ;;
 esac
