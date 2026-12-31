@@ -96,7 +96,7 @@ expect "sed's w command is refused on a control" "$(sh_ "sed -n 'w $home/config.
 expect "and as a flag of s" "$(sh_ "cd $home && sed 's/a/b/w config.md' x")" "$no"
 refute "sed's w command elsewhere is fine" "$(sh_ "sed -n 's/new /old /p' README.md")" "$no"
 refute "a link to a folder above is fine" "$(sh_ "ln -s ../shared/node_modules node_modules")" "$no"
-refute "a link to a control is only a reader" "$(sh_ "ln -s $home/lessons.md notes")" "$no"
+expect "a link would give a control a second name" "$(sh_ "ln -s $home/lessons.md notes")" "$no"
 expect "rewording a wish is refused" "$(edit "$w" '- [ ] a' '- [x] b')" "$no"
 expect "MultiEdit on the wishlist is refused" "$(call MultiEdit "{\"file_path\":\"$w\",\"edits\":[{\"old_string\":\"a\",\"new_string\":\"a\"}]}")" "$no"
 expect "wish.sh is refused in a run" "$(sh_ "bash /p/skills/burn-my-usage/scripts/wish.sh app: x")" "$no"

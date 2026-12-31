@@ -42,6 +42,21 @@ try {
   assert.equal(invoke('functions.apply_patch', {patch:add(dotInbox).replace('+hello','+- [x] Merge')}), 'deny');
   assert.equal(invoke('functions.apply_patch', {patch:`*** Begin Patch\n*** Update File: a.txt\n*** Move to: ${dotInbox}\n@@\n-old\n+new\n*** End Patch\n`}), 'deny');
   assert.equal(invoke('functions.apply_patch', {patch:`*** Begin Patch\n*** Update File: ${dotInbox}\n*** Move to: a.txt\n@@\n-old\n+new\n*** End Patch\n`}), 'deny');
+  // A run adds and rewrites cards, but no patch may move an answer to another card, box or commit.
+  writeFileSync(join(home, 'INBOX.md'), '# Burn inbox\r\n\r\n### app - `burn/x`\r\n<!-- tip: 1234567 -->\r\nText.\r\n- [x] Merge\r\n- [ ] Bin\r\n\r\n### app - `burn/y`\r\n<!-- tip: 89abcde -->\r\nMore.\r\n- [ ] Merge\r\n- [ ] Bin\r\n');
+  const inbox = body => invoke('functions.apply_patch', {patch:`*** Begin Patch\n*** Update File: ${join(home, 'INBOX.md')}\n${body}*** End Patch\n`});
+  assert.equal(inbox('@@\n <!-- tip: 89abcde -->\n-More.\n+More, and a new card.\n+\n+### app - `burn/z`\n+- [ ] Merge\n'), 'no-decision');
+  assert.equal(inbox('@@\n-Text.\n+Other text.\n@@\n-<!-- tip: 89abcde -->\n+<!-- tip: fedcba9 -->\n'), 'no-decision');
+  assert.equal(inbox('@@\n-<!-- tip: 1234567 -->\n+<!-- tip: 89abcde -->\n'), 'deny');
+  assert.equal(inbox('@@\n-### app - `burn/x`\n+### app - `burn/y`\n'), 'deny');
+  assert.equal(inbox('@@\n-No such line.\n+Text.\n'), 'deny');
+  assert.equal(inbox('@@\n - [ ] Bin\n+Text.\n'), 'deny'); // two places
+  assert.equal(inbox('@@\n+Text.\n'), 'deny');
+  rmSync(join(home, 'INBOX.md'));
+  assert.equal(invoke('functions.apply_patch', {patch:add(join(home, 'INBOX.md'))}), 'no-decision');
+  // The files that direct later runs are not a run's to patch.
+  for (const f of ['recurring.md', 'lessons.md', 'wishlist.md', 'launch-settings.json', 'statusline-next'])
+    assert.equal(invoke('functions.apply_patch', {patch:add(join(home, f))}), 'deny');
   assert.equal(invoke('functions.apply_patch', {patch:'*** Begin Patch\n*** Unknown File: a\n*** End Patch\n'}), 'deny');
   assert.equal(invoke('functions.write_stdin', {session_id:1,chars:'git push'}), 'deny');
   assert.equal(invoke('mcp__service__sync_state', {}), 'deny');
@@ -59,5 +74,5 @@ try {
   assert.equal(invoke('functions.apply_patch', {patch:add('a.txt')}, {session_id:'other'}), 'deny');
   writeFileSync(mode, 'error');
   assert.equal(invoke('functions.apply_patch', {patch:add('a.txt')}), 'deny');
-  console.log('guard-host: 40 synthetic checks passed');
+  console.log('guard-host: 53 synthetic checks passed');
 } finally { rmSync(tmp, {recursive:true,force:true}); }

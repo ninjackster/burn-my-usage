@@ -46,5 +46,28 @@ check deny 'redirect outside the roots through a spaced path' "echo x > \"/bmu-s
 check deny 'redirect still refuses parent traversal in a spaced path' "echo x > \"$outer/../../etc dir/x\""
 check deny 'unbalanced quotes still expose a later redirect' "echo x > \"$outer/a b > $tmp/code/.github/workflows/ci.yml"
 
+# In single quotes a variable is only text. What stands between, before or behind them is not.
+check allow 'a secret variable in single quotes is text' "echo 'a' '\$GITHUB_TOKEN' 'b'"
+check deny 'a secret variable behind a part in single quotes' "echo 'a' \$GITHUB_TOKEN"
+check deny 'a secret variable between two parts in single quotes' "echo 'a'\$GITHUB_TOKEN'b' 'c'"
+check deny 'a secret variable in front of a part in single quotes' "echo \$GITHUB_TOKEN 'a'"
+
+# A word can hold both kinds of quote, and a run control in any spelling is one.
+check deny 'a control file, half in each kind of quote' "rm \"$home\"/'config.md'"
+check deny 'a control file with a quote and an escape in front of it' "rm \"it's\" \"a\\\"b\" \"$home/config.md\""
+check allow 'an ordinary file, half in each kind of quote' "rm \"$tmp/code\"/'config.md'"
+check deny 'a control file behind doubled slashes and a dot' "rm \"$home//.///./config.md\""
+
+# Quotes are read 400 characters at a time (next_piece). An escaped quote on that edge is still escaped, and
+# so what follows it is text.
+for n in 397 398 399; do
+  x=$(printf "%${n}s" "" | tr ' ' x)
+  check allow "an escaped quote after $n characters in quotes" "echo \"$x\\\"; git push origin main; \\\"\""
+  check deny "the same with the quote closed after $n characters" "echo \"$x\"; git push origin main; \"\""
+done
+
+# JSON writes a control byte as an escape. One that comes as it is, is no command the guard can read.
+check deny 'a control byte inside a word' "$(printf 'g\001it push origin main')"
+
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

@@ -6,8 +6,9 @@ home sits in a synced folder or a private git repo. They answer by ticking one b
 optionally writing a note; the next run acts on it.
 
 Two rules hold it together:
-- **The agent writes cards; only the user ticks boxes.** The guard refuses any edit that adds a
-  ticked box. Never tick, untick or move a tick, and never rewrite an answer.
+- **The agent writes cards; only the user ticks boxes.** The guard refuses any edit that leaves an
+  answer the user didn't give: a new tick, one on another box or card, or a ticked Merge on another
+  commit. Never tick, untick or move a tick, and never rewrite an answer.
 - **One card per question or branch,** with a stable id, so an answer always maps to one
   thing.
 
@@ -44,7 +45,7 @@ How to answer: tick one box per card and add a note if you like. The next run ac
 ## Review
 
 ### webapp · `burn/2026-10-10-csv-escaping`
-<!-- id: br-webapp-csv-escaping · kind: branch · base: main · merge-order: 1 of 2 · ci: green -->
+<!-- id: br-webapp-csv-escaping · kind: branch · base: main · merge-order: 1 of 2 · ci: green · tip: 4f0c2ab -->
 **What it does.** Quotes CSV fields that contain commas or newlines on export.
 **Verified.** 4 new tests fail on main and pass here; full suite green (212 tests).
 **Risk.** Low: export only. **Look at:** `src/export/csv.ts`. **Size:** 3 files, +88 −12.
@@ -74,9 +75,13 @@ Card rules:
 - **Heading:** `### <repo> · <the decision in a few words>` for decisions and jobs, and
   `### <repo> · \`<branch>\`` for branches. The guard finds a branch's Merge tick by the repo
   and branch names in this heading, so keep both exact.
+- **`tip`** in a branch card's comment line is the commit the card describes
+  (`git rev-parse --short <branch>`). A tick on Merge approves that commit and no other, and a
+  card without a `tip` approves nothing. When the branch moves, change the `tip` and reopen the
+  card in one edit (Process step 2).
 - **The comment line** carries the id and fields: `kind` (`decision`, `branch`, `job`),
   `found`, and as needed `effort` (`quick`, `short`, `think`), `base`, `merge-order`, `ci`
-  (`green`, `red`, `none`, `local`), `where`, `reopened` (a date, see below), `stacked-on`.
+  (`green`, `red`, `none`, `local`), `where`, `reopened` (a date, see below), `stacked-on`, `tip`.
 - **Ids** use letters, digits and `-`, and never change: decisions `<repo>-<slug>`, branches
   `br-<repo>-<branch minus burn/date->`, jobs `job-<repo>-<slug>`.
 - **Options:** viable ones only, each with its consequence, the recommended one first and
@@ -129,12 +134,15 @@ At the start of every run (workflow.md step 1.4), and for `/burn-my-usage inbox`
 For every branch card with Merge ticked, repo by repo, in `merge-order`, stacked branches
 after their base:
 
-1. Fetch and check the default branch, stopping on divergence.
+1. Fetch, then check the default branch, each in a call of its own. Stop on divergence.
 2. Use a dedicated merge worktree. If the default branch is checked out anywhere else,
    leave a user job with the exact merge command; never switch that checkout or detach it.
 3. Merge only the exact approved branch revision, in card order. If its tip changed after
    review, reopen the card. Stop on conflicts or red suites and preserve the worktree and
-   handoff for the user; do not reset or hide a failure.
+   handoff for the user; do not reset or hide a failure. The guard lets through one form:
+   `git merge --no-ff <branch>`, alone in its call (`cd` aside), onto the default branch, while
+   the branch is at the commit the card or the page's answer names. A branch that holds another
+   unmerged `burn/` branch waits for that one.
 4. Never push the default branch. Record the local merge SHA for the user.
 5. Retain branches and verified backups until the user explicitly requests deletion.
 
@@ -294,15 +302,19 @@ it comes back. Pass the item's `version` as `if_version`. Leave the answer where
 ### Merging what the page approved
 
 The guard lets a merge through on a ticked Merge in `INBOX.md`, or on a `merge` answer saved
-this run to `<burn home>/page-answers/<session>/answers` that names the same repo, the same
-branch and the commit the branch is at now. So:
+this run to `<burn home>/page-answers/<session>/answers`. Either has to name the same repo, the
+same branch and the commit the branch is at now. So:
 
 - Keep `tip` right. Whenever a branch moves, `update` its item with the new `tip` and a new
   `reopenedAt`; the old approval then stops counting everywhere.
 - Save the answers again (step 1) just before merging, so an approval the user has since
-  withdrawn or changed is not acted on.
-- Nothing but `ArtifactData` can write that folder. If the guard still refuses the merge,
-  the approval is missing or is for an older commit: reopen the card and move on.
+  withdrawn or changed is not acted on. An answer saved more than 15 minutes ago no longer lets a
+  merge through.
+- Merge the local branch by its name. The guard refuses any pull of a `burn/` branch, and
+  `origin/burn/...` at another commit.
+- Nothing but `ArtifactData` can write that folder, and no shell command may name it, not even to
+  list it: open a saved file with Read. If the guard still refuses the merge, the approval is
+  missing or is for an older commit: reopen the card and move on.
 - The `claude-artifacts` tools save nothing to disk, so a page approval read with them can't
   let a merge through. Leave the branch unmerged and add `**Approved on the page <date>
   for <tip>; tick Merge here to merge it.**` under its card in `INBOX.md`.

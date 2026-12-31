@@ -45,10 +45,24 @@ function absolute(p) {
 }
 function lexical(p) { return p.replace(/\\/g, '/').replace(/\/\.(?=\/|$)/g, '').replace(/\/+/g, '/').replace(/\/$/, '').toLowerCase(); }
 function isInbox(p) { return lexical(absolute(p)) === lexical(`${home}/inbox.md`); }
-function checkPath(p, added = '') {
+// The common guard judges an edit of INBOX.md by what the file will hold, since an answer also moves when
+// the lines around it change. Codex may match lines loosely, so a patch that isn't exact is refused.
+function inboxAfter(p, hunks) {
+  let text;
+  try { text = readFileSync(p, 'utf8').replace(/\r\n/g, '\n'); } catch { deny('the inbox cannot be read'); }
+  if (!text.endsWith('\n')) text += '\n';
+  for (const [before, after] of hunks) {
+    const at = before ? text.indexOf(before) : -1;
+    if (at < 0 || text.indexOf(before, at + 1) >= 0) deny('a patch to the inbox must quote the lines it changes exactly, and enough of them to fit one place only');
+    text = text.slice(0, at) + after + text.slice(at + before.length);
+  }
+  return text;
+}
+function checkPath(p, added = '', hunks = null) {
   p = absolute(p);
-  if (isInbox(p) && /\[[xX]\]/.test(added)) deny('patch adds a ticked inbox box');
-  check('Edit', {file_path:p, old_string:'', new_string:added});
+  if (!isInbox(p)) return check('Edit', {file_path:p, old_string:'', new_string:added});
+  if (/\[[xX]\]/.test(added)) deny('patch adds a ticked inbox box');
+  check('Write', {file_path:p, content:hunks ? inboxAfter(p, hunks) : added});
 }
 function patch(text) {
   if (typeof text !== 'string' || text.includes('\r')) deny('invalid patch');
@@ -60,22 +74,26 @@ function patch(text) {
     const header = /^\*\*\* (Add|Update|Delete) File: (.+)$/.exec(lines[i++] || '');
     if (!header) deny('unsupported patch operation');
     const [, op, path] = header;
-    let moved = null, added = '', body = 0, hunk = false;
+    let moved = null, added = '', body = 0;
+    const hunks = []; // the lines each one replaces, and the lines it leaves there
     if (op === 'Update' && (lines[i] || '').startsWith('*** Move to: ')) moved = lines[i++].slice(13);
     while (i < lines.length && !/^\*\*\* (Add|Update|Delete) File: /.test(lines[i])) {
       const line = lines[i++];
       if (op === 'Delete') deny('invalid delete patch');
       if (op === 'Add') { if (!line.startsWith('+')) deny('invalid add patch'); added += line.slice(1) + '\n'; body++; continue; }
-      if (line === '*** End of File') { if (!hunk) deny('invalid end of file marker'); continue; }
-      if (line === '@@' || line.startsWith('@@ ')) { hunk = true; continue; }
-      if (!hunk || !/^[ +\-]/.test(line)) deny('invalid update patch');
-      if (line.startsWith('+')) added += line.slice(1) + '\n';
+      if (line === '*** End of File') { if (!hunks.length) deny('invalid end of file marker'); continue; }
+      if (line === '@@' || line.startsWith('@@ ')) { hunks.push(['', '']); continue; }
+      if (!hunks.length || !/^[ +\-]/.test(line)) deny('invalid update patch');
+      const last = hunks[hunks.length - 1], row = line.slice(1) + '\n';
+      if (!line.startsWith('+')) last[0] += row;
+      if (!line.startsWith('-')) last[1] += row;
+      if (line.startsWith('+')) added += row;
       body++;
     }
     if (op !== 'Delete' && !body) deny('empty patch operation');
     if (op === 'Delete' && isInbox(path)) deny('deleting the inbox is refused');
     if (moved !== null && (isInbox(path) || isInbox(moved))) deny('moving the inbox is refused');
-    checkPath(path, added);
+    checkPath(path, added, op === 'Update' ? hunks : null);
     if (moved !== null) checkPath(moved, added);
   }
 }

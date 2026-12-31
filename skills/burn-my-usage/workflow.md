@@ -219,8 +219,9 @@ the card, and mark it "needs your eye".
    anything security-relevant, a short note in the commit body: problem, options, decision,
    how it was verified.
 9. **Stage named paths and run the staged leak check** from [worktrees.md](worktrees.md).
-   A finding or scanner failure blocks the commit. The guard repeats it before commits.
-   **Commit**, then push the branch if `push_branches` allows it for this repo
+   A finding or scanner failure blocks the commit. The guard repeats it on what is staged when
+   the call starts, so **commit** in a call of its own, not after `git add` in the same one. Then
+   push the branch if `push_branches` allows it for this repo
    (`git push -u origin burn/...`, always naming the branch). Never open a pull request.
 10. **Card:** add or update the branch's card in `INBOX.md` ([inbox.md](inbox.md)).
 11. **Save and finish** with work-item.sh as [worktrees.md](worktrees.md) describes: verified

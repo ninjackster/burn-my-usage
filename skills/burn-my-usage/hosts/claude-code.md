@@ -115,7 +115,13 @@ Finish setup with a summary: where the burn home is, what was written, what to d
 
 During an unattended run, do not use AskUserQuestion or ExitPlanMode. Three consecutive
 refusals in auto mode pause for a human and end the unattended run. A notification is an
-outward message and requires the user's explicit authorisation.
+outward message and requires the user's explicit authorisation. The guard refuses
+`PushNotification` while the run is active, so one the user asked for goes out after `stop.sh`
+has printed STOPPED.
+
+When a tool's output is too long, Claude Code saves it and names the file, in this session's
+`tool-results` folder. Open that file with the Read tool. The guard refuses every other way to
+it (Bash, Grep, Glob) and everything else under `~/.claude/projects`.
 
 If the auto-mode classifier returns no verdict, it is transient: retry once, then do
 read-only work for a while. Smaller edits may help. Ten consecutive no-verdict responses
