@@ -320,7 +320,7 @@ home_form() {
 
 # The files of the burn home that direct later runs, or that something runs or loads. Only programs
 # known to read are given one of these by name (check_segment).
-steering="config.md recurring.md lessons.md wishlist.md launch-settings.json statusline-next"
+steering="config.md recurring.md lessons.md wishlist.md launch-settings.json statusline-next evidence"
 
 # Files the run may read but never change: agent and CI configuration, git internals, and the
 # run's own controls. $2 = named: compare the name only, without looking where the path leads.
@@ -337,8 +337,8 @@ protected_path() {
     "$home_n"/statusline-next | "$home_n"/claude.md | "$home_n"/claude.local.md | "$home_n"/agents.md | "$home_n"/.mcp.json) return 0 ;;
     # What directs later runs is the user's; a run ticks a wish it has built, and no more (check_wishlist_edit).
     "$home_n"/recurring.md | "$home_n"/lessons.md | "$home_n"/wishlist.md | "$home_n"/launch-settings.json) return 0 ;;
-    # An arm that is spent stays so.
-    "$home_n"/arm-spent | "$home_n"/arm-spent/*) return 0 ;;
+    # The record of what was checked, which scripts/evidence.sh writes. An arm that is spent stays so.
+    "$home_n"/evidence | "$home_n"/evidence/* | "$home_n"/arm-spent | "$home_n"/arm-spent/*) return 0 ;;
     "$home_n"/config.md | "$home_n"/guard-deny.txt | "$home_n"/guard-allow-mcp.txt | "$home_n"/guard-allow-ssh.txt | "$home_n"/roots.txt | "$home_n"/bin | "$home_n"/bin/* | "$home_n"/active | "$home_n"/active/* | "$home_n"/owned | "$home_n"/owned/* | "$home_n"/run.lock | "$home_n"/run.lock/* | "$home_n"/usage | "$home_n"/usage/* | "$home_n"/usage.json | "$home_n"/guard.log | "$home_n"/burn-it-all | "$home_n"/burn-it-all/* | "$home_n"/limit-hit | "$home_n"/limit-hit/* | "$home_n"/page-answers | "$home_n"/page-answers/*) return 0 ;;
   esac
   [ -z "${2:-}" ] || return 1
@@ -357,10 +357,22 @@ deny_control() {
   h=$REPLY
   [ -n "$h" ] || return 0
   [[ $h != "$home_n" ]] || deny "the command writes to the burn home itself; name a file in the run's own folder instead"
+  case "$h" in "$home_n"/evidence | "$home_n"/evidence/*) own_file_refusal evidence ;; esac
   protected_path "$h" named && deny "the command changes a run control; use the run scripts to manage it"
   h=${h#"$home_n"/}
   case "${h%%/*}" in *[\*\?\[\{]*) deny "a pattern in the burn home could match a run control; name the file" ;; esac
   return 0
+}
+
+# Is this path ($1, from norm) one of the run's own records? Those can be written at any usage level: a run
+# that stops for usage still has to write its log, handoffs, inbox and lessons. An item's worktree is no
+# record, though it is in the burn home too.
+own_record() {
+  case "$1" in
+    "$home_n"/runs/* | "$home_n"/handoffs/*) return 0 ;;
+    "$home_n"/inbox.md | "$home_n"/inbox-archive.md | "$home_n"/ideas.md | "$home_n"/lessons-proposed.md | "$home_n"/recurring-state.md | "$home_n"/wishlist.md) return 0 ;;
+  esac
+  return 1
 }
 
 under() { # path, dir: is path inside dir (both normalised)?
@@ -688,18 +700,17 @@ check_file_tool() {
     check_wishlist_edit
     return 0
   fi
+  case "$REPLY" in "$home_n"/evidence | "$home_n"/evidence/*) deny "$p is the record of what was checked, and only scripts/evidence.sh writes it. Reading it is fine" ;; esac
   if protected_path "$p" || { [ -n "$lp" ] && protected_path "$lp"; }; then
     deny "$p is agent, CI or git configuration, or one of the run's own controls. Changing it changes what runs with the user's credentials, so it needs the user: write it up as a question in the inbox"
   fi
   if outside_roots "$p"; then
     deny "$p is outside the folders this run may change (roots.txt in the burn home)"
   fi
-  # The run's own records (log, queue, handoffs, inbox) need no usage check: a run that stops
-  # for usage still has to write them. Compared normalised, because Claude Code can send a
-  # Windows path with backslashes, which the raw path never matched. Elsewhere a backslash is
-  # part of a file name, so a path with one isn't the burn home and keeps the check.
+  # Compared normalised, because Claude Code can send a Windows path with backslashes, which the raw
+  # path never matched. Elsewhere a backslash is part of a file name, so a path with one isn't a record.
   norm "$p"
-  { [ "$windows" = 1 ] || [[ $p != *\\* ]]; } && under "$REPLY" "$home_n" || cost_gate
+  { [ "$windows" = 1 ] || [[ $p != *\\* ]]; } && own_record "$REPLY" || cost_gate
   protect_checkout "$p"
   for p in "$p" "$lp"; do
     [ -n "$p" ] || continue
@@ -966,6 +977,7 @@ protect_checkout() {
   [ -n "$top" ] || return 0
   is_home_repo "$top" && return 0
   [ -f "$top/.git" ] || deny "file edits require a linked item worktree; leave the original checkout untouched"
+  cost_gate # also for a worktree somebody made inside runs/
   require_burn_branch "$top" "file edit"
 }
 
@@ -998,7 +1010,7 @@ cost_gate() {
   [ "$cost_ok" = 0 ] || return 0
   state=$(bash "$(dirname "$0")/usage.sh") || deny "usage check failed; save a handoff and stop"
   case "$state" in *"verdict=go"* | *"verdict=wrap"*) cost_ok=1; return 0 ;; esac
-  deny "fresh usage below the stop line is required; save a handoff and stop"
+  deny "fresh usage below the stop line is required, and this run is past it or can't tell. Commit what is there with WIP: in the message, write the handoff and finish the run"
 }
 
 check_push() {
@@ -2147,12 +2159,28 @@ check_sed() { # directory, then the words after sed
 }
 
 # Wishes come only from the user, and recovery releases a run that has died: neither is a live
-# run's to use.
-user_script() { # the script as it is named
-  case "${1##*/}" in
+# run's to use. Nor is checking or reviewing its own work in the user's name (verify.sh, review.sh). Those
+# two are ordinary names for a repository's own script, so they count only in this plugin's folder.
+user_script() { # the script as it is named, the command's folder
+  local name=${1##*/} p here=${0%/*}
+  case "$name" in
     wish.sh) deny "only the user adds wishes; put a suggestion in ideas.md" ;;
     recover.sh) deny "recover.sh is for the user, after a run has died; a live run ends with stop.sh" ;;
+    verify.sh | review.sh) ;;
+    *) return 0 ;;
   esac
+  resolve_path "$1" "$2"
+  p=$REPLY
+  norm "$p"
+  # In a folder the guard can't know, the command says which one it means, or cds there.
+  if [ -z "$p" ] || [[ $p == *'$'* ]]; then
+    swap_chars "$cmd" \\ /
+    [[ $REPLY == *burn-my-usage/scripts* || $REPLY == *"$here"* ]] || return 0
+  elif [[ $REPLY != */burn-my-usage/scripts/$name ]] && ! [ "$p" -ef "$here/$name" ]; then
+    # Its folder by a link, or a file that isn't there yet.
+    [ "${p%/*}" -ef "$here" ] || return 0
+  fi
+  deny "$name is the user's own check of what runs did, so a run never starts it. It records its own checks with evidence.sh"
 }
 
 # ./burn starts, checks and manages runs for the user. A run may only look at its settings and help.
@@ -2321,6 +2349,7 @@ own_file_refusal() {
     lessons.md) deny "lessons.md in the burn home is what the user lets later runs learn, so $read. Propose one in lessons-proposed.md" ;;
     wishlist.md) deny "wishlist.md in the burn home is the user's list, so $read. Tick an item you have built with Edit" ;;
     launch-settings.json) deny "launch-settings.json in the burn home sets what a run may reach, so $read. Only ./burn writes it" ;;
+    evidence) deny "the evidence folder is the record of what was checked, and only scripts/evidence.sh writes it. To read it, $read" ;;
     *) deny "the status line runs what is in $1, so $read. Only the user changes it" ;;
   esac
 }
@@ -2365,12 +2394,12 @@ check_segment() {
           *:-*) continue ;;
         esac
         [[ ${REPLY##*/} != burn ]] || { own=burn; continue; }
-        user_script "$REPLY"
+        user_script "$REPLY" "$dir"
         break
       done
       ;;
     burn) burn_command "${1:-}" ;;
-    *.sh) user_script "$w" ;;
+    *.sh) unquote "$command_word"; user_script "$REPLY" "$dir" ;;
     cp | mv | rm | rmdir | del | erase | unlink | truncate | touch | install | chmod | tee | set-content | add-content | out-file | clear-content | remove-item | move-item | copy-item | rename-item | new-item | ln | mklink)
       links_made "$verb" "$@"
       check_links "$verb" "$dir" "$@"
@@ -2452,7 +2481,7 @@ check_segment() {
     a=1
     case "$w" in
       cat | head | tail | nl | wc | ls | stat | file | cut | grep | egrep | fgrep | rg | diff | cmp | cd | echo | printf | test | "[" | "[[" | bash | sh | pwsh | powershell) a=0 ;;
-      jq | du | less | more | shasum | sha256sum | realpath | readlink | basename | dirname) a=0 ;;
+      jq | du | less | more | shasum | sha256sum | realpath | readlink | basename | dirname | evidence.sh) a=0 ;;
       mkdir | md | ln | mklink) a=0 ;; # by their own rules, above
       find) [[ $largs == *" -"[fF][pPlL]* ]] || a=0 ;; # -fprint and -fls write a file, and check_delete reads -exec
       sort) [[ $largs == *" --o"* || $largs =~ [[:space:]]-[a-z]*o ]] || a=0 ;; # -o names the file to write
@@ -3430,6 +3459,7 @@ follow_joint() { # what split_commands wrote
 # Checks shell text: each simple command in it, following cd so git knows which repo it is
 # in. $1 = starting directory, $2 = text, $3 = nesting depth (bash -c inside bash -c ...).
 commands=0 # how many the whole call holds so far, cd aside
+command_word="" # the word that names the command being checked, as typed, with its folder
 sub_text=0 # 1 inside a command substitution
 check_text() {
   local dir=$1 depth=$3 seg s first prefixed ps=0 a
@@ -3480,7 +3510,8 @@ check_text() {
       skip_prefix "$@"
       prefixed=$REPLY
       shift "$REPLY"
-      command_name "${1:-}"
+      command_word=${1:-}
+      command_name "$command_word"
       first=$REPLY
       [ $# = 0 ] || shift
       case "$first" in

@@ -231,7 +231,8 @@ the card, and mark it "needs your eye".
 Then `bash "<scripts>/usage.sh"` again. On `wrap`, finish this item and
 go to section 7. On `stop`, save
 anything mid-flight (commit it to its branch with "WIP:" in the message and say so on its
-card) and go to section 7.
+card) and go to section 7. From then on the guard refuses edits in a worktree, and still allows the
+commit and the run's own records: its log, handoffs, inbox, ideas and proposed lessons.
 
 ## 5. Keep the record current
 

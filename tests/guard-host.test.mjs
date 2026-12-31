@@ -54,8 +54,8 @@ try {
   assert.equal(inbox('@@\n+Text.\n'), 'deny');
   rmSync(join(home, 'INBOX.md'));
   assert.equal(invoke('functions.apply_patch', {patch:add(join(home, 'INBOX.md'))}), 'no-decision');
-  // The files that direct later runs are not a run's to patch.
-  for (const f of ['recurring.md', 'lessons.md', 'wishlist.md', 'launch-settings.json', 'statusline-next'])
+  // The files that direct later runs, and the record of what was checked, are not a run's to patch.
+  for (const f of ['recurring.md', 'lessons.md', 'wishlist.md', 'launch-settings.json', 'statusline-next', 'evidence/a.json'])
     assert.equal(invoke('functions.apply_patch', {patch:add(join(home, f))}), 'deny');
   assert.equal(invoke('functions.apply_patch', {patch:'*** Begin Patch\n*** Unknown File: a\n*** End Patch\n'}), 'deny');
   assert.equal(invoke('functions.write_stdin', {session_id:1,chars:'git push'}), 'deny');
@@ -74,5 +74,5 @@ try {
   assert.equal(invoke('functions.apply_patch', {patch:add('a.txt')}, {session_id:'other'}), 'deny');
   writeFileSync(mode, 'error');
   assert.equal(invoke('functions.apply_patch', {patch:add('a.txt')}), 'deny');
-  console.log('guard-host: 53 synthetic checks passed');
+  console.log('guard-host: 54 synthetic checks passed');
 } finally { rmSync(tmp, {recursive:true,force:true}); }
